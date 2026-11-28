@@ -3764,7 +3764,7 @@ function completeSale() {
   const payType = document.getElementById('payTypeSelect').value;
   const cons = isConsignmentItem(item);
   const buyPrice = cons ? 0 : formatJod(item.buyPrice || 0);
-  const enteredSellPrice = formatJod(parseFloat(document.getElementById('sellPriceInput').value) || 0);
+  let enteredSellPrice = formatJod(parseFloat(document.getElementById('sellPriceInput').value) || 0);
   const saleDate = new Date().toISOString().split('T')[0];
   const warranty = document.getElementById('sellWarrantySelect').value || 'فحص تشغيلي 7 أيام';
   const createInv = document.getElementById('autoCreateSaleInvoice').value === 'yes';
