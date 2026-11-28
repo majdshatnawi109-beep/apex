@@ -1235,7 +1235,7 @@
       </div>
       <div id="debtFields" style="display:none; background:#fffbeb; padding:11px; border-radius:14px; margin-bottom:12px; border:1px solid #fde68a;">
         <div style="font-size:11.5px; color:#92400e; font-weight:800; margin-bottom:9px;">
-          اكتب قيمة الذمة فقط. سيتم خصمها تلقائياً من سعر البيع، والباقي يُسجّل كمبلغ مدفوع فوراً. الربح لا يُحسب إلا من المبلغ المحصّل فعلياً فوق سعر الشراء.
+          الذمم تعتمد على سعر الجهاز الأصلي في المخزون. أدخل فقط المبلغ المقبوض الآن؛ الباقي يصبح ذمة. وبعد تغطية سعر الجهاز، أي مبلغ إضافي يُحسب ربحاً.
         </div>
         <div class="form-group">
           <label>اسم العميل ورقم هاتفه</label>
@@ -1243,12 +1243,12 @@
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
           <div class="form-group">
-            <label>قيمة الذمة (JOD)</label>
-            <input type="number" id="debtAmountInput" value="0" step="0.5" min="0" oninput="updateDebtPaymentPreview()">
+            <label>المبلغ المقبوض الآن (JOD)</label>
+            <input type="number" id="paidAmountInput" value="0" step="0.5" min="0" oninput="updateDebtPaymentPreview()">
           </div>
           <div class="form-group">
-            <label>المدفوع فوراً (JOD)</label>
-            <input type="number" id="paidAmountPreview" value="0" readonly style="background:#f1f5f9; color:#065f46; font-weight:900;">
+            <label>المتبقي ذمم (JOD)</label>
+            <input type="number" id="debtRemainingPreview" value="0" step="0.5" min="0" readonly style="background:#f1f5f9; color:#92400e; font-weight:900;">
           </div>
         </div>
         <div class="form-group" style="margin-bottom:0;">
@@ -1784,15 +1784,13 @@
     </div>
 
     <div id="editSaleDebtFields" style="display:none; background:#fffbeb; padding:10px; border-radius:12px; margin-bottom:12px; border:1px solid #fde68a;">
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-        <div class="form-group">
-          <label>قيمة الذمة الحالية (JOD)</label>
-          <input type="number" id="editDebtAmountInput" step="0.5" min="0" oninput="updateEditDebtPaymentPreview()">
-        </div>
-        <div class="form-group">
-          <label>المدفوع فوراً (JOD)</label>
-          <input type="number" id="editPaidAmountPreview" step="0.5" readonly style="background:#f1f5f9; color:#065f46; font-weight:900;">
-        </div>
+      <div class="form-group">
+        <label>إجمالي المقبوض حتى الآن (JOD)</label>
+        <input type="number" id="editPaidAmountInput" step="0.5" min="0" oninput="updateEditDebtPaymentPreview()">
+      </div>
+      <div class="form-group">
+        <label>المتبقي ذمم (JOD)</label>
+        <input type="number" id="editDebtRemainingPreview" step="0.5" min="0" readonly style="background:#f1f5f9; color:#92400e; font-weight:900;">
       </div>
       <div class="form-group" style="margin-bottom:0;">
         <label>تاريخ الاستحقاق</label>
@@ -2316,25 +2314,11 @@ function syncDebtTotalsFromPayments(s) {
   const paymentsList = Array.isArray(s.payments) ? s.payments : [];
   const totalPaid = formatJod(paymentsList.reduce((sum, p) => sum + Number(p.amount || 0), 0));
   const buyPrice = isConsignmentItem(s.item) ? 0 : formatJod(s.item?.buyPrice || 0);
-  const agreedPrice = formatJod(s.sellPrice || 0);
 
   s.paid = totalPaid;
-
-  if (s.isSettled) {
-    s.remaining = 0;
-    if (agreedPrice < totalPaid) {
-      s.sellPrice = totalPaid;
-    }
-  } else if (agreedPrice > 0) {
-    if (totalPaid >= agreedPrice) {
-      s.isSettled = true;
-      s.remaining = 0;
-    } else {
-      s.remaining = formatJod(agreedPrice - totalPaid);
-    }
-  } else {
-    s.remaining = formatJod(Math.max(0, buyPrice - totalPaid));
-  }
+  s.remaining = formatJod(Math.max(0, buyPrice - totalPaid));
+  s.isSettled = s.remaining <= 0;
+  s.sellPrice = buyPrice;
 }
 
 function listenData() {
@@ -3701,19 +3685,30 @@ function renderInv() {
 /* --- المبيعات والذمم --- */
 function toggleDebtFields() {
   const isDebt = document.getElementById('payTypeSelect').value === 'debt';
-  document.getElementById('debtFields').style.display = isDebt ? 'block' : 'none';
-  document.getElementById('sellPriceLabel').innerText = isDebt ? 'سعر البيع المتفق عليه (JOD)' : 'سعر البيع (JOD)';
-  if (isDebt) updateDebtPaymentPreview();
+  const debtFields = document.getElementById('debtFields');
+  debtFields.style.display = isDebt ? 'block' : 'none';
+  document.getElementById('sellPriceLabel').innerText = isDebt ? 'سعر الجهاز من المخزون (تلقائي)' : 'سعر البيع (JOD)';
+  const itemId = document.getElementById('sellItemSelect')?.value;
+  const item = inventory.find(x => x.id === itemId);
+  const priceInput = document.getElementById('sellPriceInput');
+  if (isDebt && item) {
+    priceInput.value = formatJod(item.buyPrice || 0);
+    priceInput.readOnly = true;
+    updateDebtPaymentPreview();
+  } else {
+    priceInput.readOnly = false;
+  }
   updateSellHint();
 }
 
 function updateDebtPaymentPreview() {
-  const sellPrice = formatJod(parseFloat(document.getElementById('sellPriceInput').value) || 0);
-  const debtAmount = formatJod(parseFloat(document.getElementById('debtAmountInput').value) || 0);
-  const paidPreview = document.getElementById('paidAmountPreview');
-  if (!paidPreview) return;
-  const paidNow = sellPrice > 0 ? formatJod(Math.max(0, sellPrice - Math.min(debtAmount, sellPrice))) : 0;
-  paidPreview.value = paidNow;
+  const itemId = document.getElementById('sellItemSelect')?.value;
+  const item = inventory.find(x => x.id === itemId);
+  const buyPrice = item && !isConsignmentItem(item) ? formatJod(item.buyPrice || 0) : 0;
+  const paid = formatJod(parseFloat(document.getElementById('paidAmountInput')?.value) || 0);
+  const rem = Math.max(0, buyPrice - paid);
+  const el = document.getElementById('debtRemainingPreview');
+  if (el) el.value = formatJod(rem);
 }
 
 function syncConsignmentProfitDefault() {
@@ -3809,27 +3804,28 @@ function completeSale() {
     };
     sales.unshift(sale);
   } else {
-    if (enteredSellPrice <= 0) return showToast("أدخل سعر البيع المتفق عليه أولاً");
-    const rawDebt = parseFloat(document.getElementById('debtAmountInput').value) || 0;
-    if (rawDebt < 0) return showToast("قيمة الذمة غير صحيحة");
-    if (rawDebt > enteredSellPrice) return showToast("قيمة الذمة أكبر من سعر البيع");
+    // الذمم تعتمد على سعر الجهاز الأصلي في المخزون، وليس على سعر بيع منفصل.
+    const debtBasePrice = cons ? 0 : buyPrice;
+    const rawFirstPaid = parseFloat(document.getElementById('paidAmountInput').value) || 0;
+    if (rawFirstPaid < 0) return showToast("المبلغ المقبوض غير صحيح");
 
     custName = document.getElementById('custNameInput').value.trim() || 'عميل ذمم';
     dueDate = document.getElementById('dueDateInput').value || '';
-    const debtAmount = formatJod(rawDebt);
-    paid = formatJod(Math.max(0, enteredSellPrice - debtAmount));
-    isSettled = debtAmount <= 0;
-    remaining = debtAmount;
+
+    paid = formatJod(rawFirstPaid);
+    enteredSellPrice = debtBasePrice;
+    invoiceAmount = debtBasePrice;
+    remaining = formatJod(Math.max(0, debtBasePrice - paid));
+    isSettled = remaining <= 0;
     payments = paid > 0 ? [{ id: 'pay_' + Date.now(), amount: paid, date: saleDate }] : [];
-    invoiceAmount = enteredSellPrice;
 
     const sale = {
       id: 'sale_' + Date.now(),
       sortOrder: maxSaleOrder + 1000,
       item: { ...item, buyPrice: buyPrice, fundingSource: cons ? 'consignment' : 'own', isConsignment: cons },
-      sellPrice: enteredSellPrice,
+      sellPrice: debtBasePrice,
       consignmentProfit: consProfit,
-      profit: cons ? formatJod(consProfit) : formatJod(Math.max(0, paid - buyPrice)),
+      profit: cons ? formatJod(Math.max(0, paid)) : formatJod(Math.max(0, paid - buyPrice)),
       payType: 'debt',
       custName,
       warranty,
@@ -3873,8 +3869,8 @@ function completeSale() {
   document.getElementById('sellConsignmentProfitInput').value = '';
   document.getElementById('sellConsignmentProfitInput').dataset.touched = '';
   document.getElementById('custNameInput').value = '';
-  document.getElementById('debtAmountInput').value = '0';
-  document.getElementById('paidAmountPreview').value = '0';
+  document.getElementById('paidAmountInput').value = '0';
+  document.getElementById('debtRemainingPreview').value = '0';
   document.getElementById('dueDateInput').value = '';
 
   showToast(createdInvoiceId ? "تم تسجيل البيعة وإصدار الفاتورة" : "تم تسجيل البيعة بنجاح");
@@ -3901,8 +3897,8 @@ function openEditSaleModal(saleId) {
     (s.consignmentProfit !== undefined && s.consignmentProfit !== null) ? formatJod(s.consignmentProfit) : formatJod(s.sellPrice || 0);
 
   document.getElementById('editCustNameInput').value = s.custName || '';
-  document.getElementById('editDebtAmountInput').value = formatJod(Math.max(0, Number(s.sellPrice || 0) - Number(s.paid || 0)));
-  document.getElementById('editPaidAmountPreview').value = formatJod(s.paid || 0);
+  document.getElementById('editPaidAmountInput').value = formatJod(s.paid || 0);
+  document.getElementById('editDebtRemainingPreview').value = formatJod(Math.max(0, buyP - Number(s.paid || 0)));
   document.getElementById('editDueDateInput').value = s.dueDate || '';
   document.getElementById('editSaleDateInput').value = s.date || new Date().toISOString().split('T')[0];
 
@@ -3922,11 +3918,13 @@ function toggleEditSaleDebtFields() {
 }
 
 function updateEditDebtPaymentPreview() {
-  const sellPrice = formatJod(parseFloat(document.getElementById('editSellPriceInput').value) || 0);
-  const debtAmount = formatJod(parseFloat(document.getElementById('editDebtAmountInput').value) || 0);
-  const preview = document.getElementById('editPaidAmountPreview');
-  if (!preview) return;
-  preview.value = sellPrice > 0 ? formatJod(Math.max(0, sellPrice - Math.min(debtAmount, sellPrice))) : 0;
+  const saleId = document.getElementById('editSaleId')?.value;
+  const s = sales.find(x => x.id === saleId);
+  if (!s) return;
+  const buyPrice = isConsignmentItem(s.item) ? 0 : formatJod(s.item?.buyPrice || 0);
+  const paid = formatJod(parseFloat(document.getElementById('editPaidAmountInput')?.value) || 0);
+  const el = document.getElementById('editDebtRemainingPreview');
+  if (el) el.value = formatJod(Math.max(0, buyPrice - paid));
 }
 
 function saveSaleEdit() {
@@ -3958,29 +3956,25 @@ function saveSaleEdit() {
       date: newDate
     };
   } else {
-    if (newSellPrice <= 0) return showToast("أدخل سعر البيع المتفق عليه أولاً");
-    const rawDebt = parseFloat(document.getElementById('editDebtAmountInput').value) || 0;
-    if (rawDebt < 0 || rawDebt > newSellPrice) {
-      return showToast("قيمة الذمة غير صحيحة");
-    }
-    const newDebt = formatJod(rawDebt);
-    const newPaid = formatJod(Math.max(0, newSellPrice - newDebt));
-    const settledNow = newDebt <= 0;
+    const rawPaid = parseFloat(document.getElementById('editPaidAmountInput').value) || 0;
+    if (rawPaid < 0) return showToast("المبلغ المقبوض غير صحيح");
+    const newPaid = formatJod(rawPaid);
+    const debtBasePrice = cons ? 0 : buyPrice;
+    const rem = formatJod(Math.max(0, debtBasePrice - newPaid));
+    const settledNow = rem <= 0;
 
     sales[idx] = {
       ...existing,
-      sellPrice: newSellPrice,
+      sellPrice: debtBasePrice,
       consignmentProfit: newConsProfit,
       payType: 'debt',
       custName: newCustName,
       paid: newPaid,
-      remaining: newDebt,
+      remaining: rem,
       isSettled: settledNow,
       dueDate: document.getElementById('editDueDateInput').value || '',
       date: newDate,
-      payments: newPaid > 0
-        ? [{ id: 'pay_' + Date.now(), amount: newPaid, date: newDate }]
-        : []
+      payments: newPaid > 0 ? [{ id: 'pay_' + Date.now(), amount: newPaid, date: newDate }] : []
     };
   }
 
@@ -4091,9 +4085,8 @@ function payDebt(saleId) {
 
   if (!rawAmt || rawAmt <= 0) return;
 
-  if (agreedPrice > 0 && (curPaid + rawAmt) > agreedPrice) {
-    return showToast("الدفعة تتجاوز السعر المتفق عليه");
-  }
+  // بعد تغطية سعر الجهاز، أي مبلغ إضافي يُحسب ربحاً ولا يُرفض.
+  
 
   const amt = formatJod(rawAmt);
   if (!Array.isArray(s.payments)) s.payments = [];
@@ -4105,15 +4098,8 @@ function payDebt(saleId) {
 
   s.paid = formatJod(curPaid + amt);
 
-  if (agreedPrice > 0 && s.paid >= agreedPrice) {
-    s.isSettled = true;
-    s.remaining = 0;
-  } else {
-    s.isSettled = false;
-    s.remaining = agreedPrice > 0
-      ? formatJod(agreedPrice - s.paid)
-      : formatJod(Math.max(0, buyPrice - s.paid));
-  }
+  s.remaining = formatJod(Math.max(0, buyPrice - s.paid));
+  s.isSettled = s.remaining <= 0;
 
   syncToCloud();
   showToast(`تمت إضافة دفعة ${amt} JOD`);
@@ -4135,9 +4121,6 @@ function editSinglePayment(saleId, payIndex) {
   if (isNaN(rawNewAmt) || rawNewAmt < 0) return;
   const newAmt = formatJod(rawNewAmt);
 
-  if (agreedPrice > 0 && (otherPaid + newAmt) > agreedPrice) {
-    return showToast("إجمالي الدفعات يتجاوز السعر المتفق عليه");
-  }
 
   s.payments[payIndex] = { ...p, amount: newAmt };
   syncDebtTotalsFromPayments(s);
@@ -4160,11 +4143,10 @@ function settleDebtFinal(saleId) {
   if (!s) return;
 
   const curPaid = formatJod(s.paid || 0);
-  s.isSettled = true;
+  const buyPrice = isConsignmentItem(s.item) ? 0 : formatJod(s.item?.buyPrice || 0);
+  s.sellPrice = buyPrice;
   s.remaining = 0;
-  if (!s.sellPrice || s.sellPrice < curPaid) {
-    s.sellPrice = curPaid;
-  }
+  s.isSettled = true;
 
   syncToCloud();
   showToast("تم إغلاق الذمة واحتساب الربح النهائي");
@@ -4463,8 +4445,10 @@ function renderAll() {
   sales.forEach(s => {
     if (isOpenDebt(s) && s.item && !s.item.batchId && !isConsignmentItem(s.item)) {
       const buyP = Number(s.item.buyPrice || 0);
-      totalStock += buyP;
-      if (isItemUsed(s.item)) usedVal += buyP; else newVal += buyP;
+      const paidP = Number(s.paid || 0);
+      const remainingCost = Math.max(0, buyP - paidP);
+      totalStock += remainingCost;
+      if (isItemUsed(s.item)) usedVal += remainingCost; else newVal += remainingCost;
     }
   });
 
@@ -4488,8 +4472,7 @@ function renderAll() {
     if (isOpenDebt(s)) {
       const buyP = isConsignmentItem(s.item) ? 0 : Number(s.item?.buyPrice || 0);
       const paidAmt = Number(s.paid || 0);
-      const agreed = Number(s.sellPrice || 0);
-      totalDebt += (agreed > 0 ? Math.max(0, agreed - paidAmt) : Math.max(0, buyP - paidAmt));
+      totalDebt += Math.max(0, buyP - paidAmt);
       debtCount++;
     }
   });
