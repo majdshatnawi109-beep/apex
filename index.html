@@ -846,7 +846,7 @@
   </div>
   <div class="sync-pill" id="syncStatus">
     <span class="sync-dot"></span>
-    <span>متصل سحابياً</span>
+    <span>جاري المزامنة...</span>
   </div>
 </header>
 
@@ -1949,6 +1949,158 @@ let pendingDeleteSaleId = null;
 let toastTimer = null;
 let hideFinancialAmounts = localStorage.getItem('apex_hide_amounts') === '1';
 
+/* --- حماية المزامنة + النسخة المحلية --- */
+let isCloudReady = false;
+let isFirebaseConnected = false;
+let cloudListenerAttached = false;
+let localBackupLoaded = false;
+let lastCloudSnapshotHadData = false;
+let activeCloudRef = null;
+let activeCloudHandler = null;
+let activeConnectedRef = null;
+let activeConnectedHandler = null;
+
+const LOCAL_BACKUP_KEY = 'apex_jo_local_backup_v3';
+
+function updateSyncStatus(state) {
+  const el = document.getElementById('syncStatus');
+  if (!el) return;
+
+  const dot = el.querySelector('.sync-dot');
+  const text = el.querySelector('span:last-child');
+
+  const states = {
+    syncing: { text: 'جاري المزامنة...', color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.14)', border: 'rgba(245, 158, 11, 0.32)', shadow: '#fbbf24' },
+    cloud: { text: 'متصل سحابياً', color: '#34d399', bg: 'rgba(16, 185, 129, 0.14)', border: 'rgba(16, 185, 129, 0.32)', shadow: '#34d399' },
+    local: { text: 'غير متصل (محفوظ محلياً)', color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.14)', border: 'rgba(245, 158, 11, 0.32)', shadow: '#fbbf24' }
+  };
+
+  const cfg = states[state] || states.syncing;
+  el.style.background = cfg.bg;
+  el.style.color = cfg.color;
+  el.style.borderColor = cfg.border;
+  if (dot) {
+    dot.style.background = cfg.color;
+    dot.style.boxShadow = `0 0 8px ${cfg.shadow}`;
+  }
+  if (text) text.textContent = cfg.text;
+}
+
+function buildLocalBackupData() {
+  return {
+    inventory: Array.isArray(inventory) ? inventory : [],
+    sales: Array.isArray(sales) ? sales : [],
+    expenses: Array.isArray(expenses) ? expenses : [],
+    extraIncomes: Array.isArray(extraIncomes) ? extraIncomes : [],
+    invoices: Array.isArray(invoices) ? invoices : [],
+    batches: Array.isArray(batches) ? batches : []
+  };
+}
+
+function saveLocalBackup(isDirty = true) {
+  try {
+    if (!currentUser?.uid) return;
+    const payload = {
+      app: 'Apex JO',
+      version: '3.0',
+      savedAt: new Date().toISOString(),
+      uid: currentUser.uid,
+      dirty: !!isDirty,
+      data: buildLocalBackupData()
+    };
+    localStorage.setItem(`${LOCAL_BACKUP_KEY}_${currentUser.uid}`, JSON.stringify(payload));
+  } catch (err) {
+    console.warn('تعذر حفظ النسخة المحلية:', err);
+  }
+}
+
+function getLocalBackup() {
+  try {
+    if (!currentUser?.uid) return null;
+    const key = `${LOCAL_BACKUP_KEY}_${currentUser.uid}`;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const data = parsed?.data || parsed;
+    if (!data || typeof data !== 'object') return null;
+    return {
+      data,
+      dirty: parsed?.dirty === true,
+      savedAt: parsed?.savedAt || null,
+      uid: parsed?.uid || currentUser.uid
+    };
+  } catch (err) {
+    console.warn('تعذر قراءة النسخة المحلية:', err);
+  }
+  return null;
+}
+
+function collectionToArray(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'object') return Object.values(value);
+  return [];
+}
+
+function hasCollectionData(value) {
+  return collectionToArray(value).length > 0;
+}
+
+function hasAnyData(data) {
+  if (!data || typeof data !== 'object') return false;
+  return ['inventory', 'sales', 'expenses', 'extraIncomes', 'invoices', 'batches']
+    .some(key => hasCollectionData(data[key]));
+}
+
+function applyData(data, fallbackData = null) {
+  const source = data || {};
+  const fallback = fallbackData || {};
+
+  const pick = (key) => {
+    const cloudList = collectionToArray(source[key]);
+    const localList = collectionToArray(fallback[key]);
+    /* Anti-Wipe: لا نستبدل بيانات محلية موجودة بقائمة سحابية فارغة. */
+    return cloudList.length > 0 ? cloudList : localList;
+  };
+
+  inventory = pick('inventory').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
+  sales = pick('sales').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
+  expenses = pick('expenses').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
+  extraIncomes = pick('extraIncomes').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
+  invoices = pick('invoices').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
+  batches = pick('batches').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
+
+  recalculateAllSalesProfits();
+  renderAll();
+
+  if (document.getElementById('debtsModal')?.style.display === 'flex') renderDebtsModalContent();
+  if (document.getElementById('batchModal')?.style.display === 'flex') renderBatchesModalContent();
+}
+
+function prepareLocalDataBeforeCloud() {
+  const localBackup = getLocalBackup();
+  if (localBackup && hasAnyData(localBackup.data)) {
+    applyData(localBackup.data);
+    localBackupLoaded = true;
+    updateSyncStatus('syncing');
+  }
+  return localBackup;
+}
+
+function detachFirebaseListeners() {
+  if (activeCloudRef && activeCloudHandler) {
+    activeCloudRef.off('value', activeCloudHandler);
+  }
+  if (activeConnectedRef && activeConnectedHandler) {
+    activeConnectedRef.off('value', activeConnectedHandler);
+  }
+  activeCloudRef = null;
+  activeCloudHandler = null;
+  activeConnectedRef = null;
+  activeConnectedHandler = null;
+  cloudListenerAttached = false;
+}
+
 function toggleAmountsPrivacy(e) {
   if (e) e.stopPropagation();
   hideFinancialAmounts = !hideFinancialAmounts;
@@ -2065,12 +2217,22 @@ function getItemSortKey(item) {
 }
 
 auth.onAuthStateChanged(user => {
+  detachFirebaseListeners();
+  isCloudReady = false;
+  isFirebaseConnected = false;
+  localBackupLoaded = false;
+  lastCloudSnapshotHadData = false;
+
   if (user) {
     currentUser = user;
     document.getElementById('authScreen').style.display = 'none';
+    prepareLocalDataBeforeCloud();
+    updateSyncStatus('syncing');
     listenData();
   } else {
+    currentUser = null;
     document.getElementById('authScreen').style.display = 'flex';
+    updateSyncStatus('local');
     refreshIcons();
   }
 });
@@ -2164,65 +2326,131 @@ function syncDebtTotalsFromPayments(s) {
 }
 
 function listenData() {
-  const ref = db.ref('stores/' + currentUser.uid);
-  ref.on('value', snap => {
+  if (!currentUser) return;
+
+  detachFirebaseListeners();
+  const uid = currentUser.uid;
+  const ref = db.ref('stores/' + uid);
+  const connectedRef = db.ref('.info/connected');
+  activeCloudRef = ref;
+  activeConnectedRef = connectedRef;
+  cloudListenerAttached = true;
+  updateSyncStatus('syncing');
+
+  activeConnectedHandler = snap => {
+    /* تجاهل أي حدث متأخر إذا تغيّر المستخدم. */
+    if (!currentUser || currentUser.uid !== uid) return;
+    isFirebaseConnected = snap.val() === true;
+    if (!isFirebaseConnected) updateSyncStatus('local');
+    else if (!isCloudReady) updateSyncStatus('syncing');
+    else updateSyncStatus('cloud');
+  };
+  connectedRef.on('value', activeConnectedHandler);
+
+  activeCloudHandler = snap => {
+    if (!currentUser || currentUser.uid !== uid) return;
+
     const data = snap.val() || {};
-    const rawInv = data.inventory ? Object.values(data.inventory) : [];
-    inventory = rawInv.sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
-    sales = data.sales ? Object.values(data.sales) : [];
-    sales.sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
-    const rawExp = data.expenses ? Object.values(data.expenses) : [];
-    expenses = rawExp.sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
-    const rawExtra = data.extraIncomes ? Object.values(data.extraIncomes) : [];
-    extraIncomes = rawExtra.sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
-    const rawInvoices = data.invoices ? Object.values(data.invoices) : [];
-    invoices = rawInvoices.sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
-    const rawBatches = data.batches ? Object.values(data.batches) : [];
-    batches = rawBatches.sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
+    const localBackup = getLocalBackup();
+    const localData = localBackup?.data || null;
+    const cloudHasData = hasAnyData(data);
+    const localHasData = hasAnyData(localData);
 
-    recalculateAllSalesProfits();
-    renderAll();
+    /*
+     * إذا كانت هناك تعديلات محلية غير مرفوعة بعد (dirty)، فهي أحدث تغيير
+     * صادر من هذا الجهاز. نحافظ عليها ولا نسمح لقراءة Firebase القديمة
+     * باستبدالها، ثم نرفعها بعد اكتمال أول قراءة آمنة.
+     */
+    if (localBackup?.dirty) {
+      /* حتى لو أصبحت القوائم كلها فارغة بسبب حذف مقصود، تبقى النسخة المحلية هي الحقيقة المؤقتة. */
+      applyData(localData || {});
+      isCloudReady = true;
+      lastCloudSnapshotHadData = cloudHasData;
+      updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
+      if (isFirebaseConnected) writeCurrentDataToCloud();
+      return;
+    }
 
-    if (document.getElementById('debtsModal').style.display === 'flex') {
-      renderDebtsModalContent();
+    /* Anti-Wipe: Firebase فارغ + نسخة محلية موجودة => المحلية تنتصر. */
+    if (!cloudHasData && localHasData) {
+      applyData(data, localData);
+      isCloudReady = true;
+      lastCloudSnapshotHadData = false;
+      saveLocalBackup(true);
+      updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
+      if (isFirebaseConnected) writeCurrentDataToCloud();
+      return;
     }
-    if (document.getElementById('batchModal').style.display === 'flex') {
-      renderBatchesModalContent();
-    }
-  });
+
+    /* الحالة الطبيعية: بيانات Firebase هي المصدر الأساسي. */
+    applyData(data, null);
+    isCloudReady = true;
+    lastCloudSnapshotHadData = cloudHasData;
+    saveLocalBackup(false);
+    updateSyncStatus(isFirebaseConnected ? 'cloud' : 'local');
+  };
+  ref.on('value', activeCloudHandler);
 }
 
-function syncToCloud() {
-  recalculateAllSalesProfits();
-  renderAll();
-  if (document.getElementById('debtsModal').style.display === 'flex') {
-    renderDebtsModalContent();
-  }
-  if (document.getElementById('batchModal').style.display === 'flex') {
-    renderBatchesModalContent();
-  }
+function writeCurrentDataToCloud() {
+  if (!currentUser || !isCloudReady || !isFirebaseConnected) return Promise.resolve(false);
 
-  if (!currentUser) return;
+  const uid = currentUser.uid;
   const invObj = {};
   const total = inventory.length;
   inventory.forEach((item, index) => {
     item.sortOrder = (total - index) * 1000;
     invObj[item.id] = item;
   });
+
   const salObj = {}; sales.forEach(s => salObj[s.id] = s);
   const expObj = {}; expenses.forEach(e => expObj[e.id] = e);
   const extObj = {}; extraIncomes.forEach(ex => extObj[ex.id] = ex);
   const invcObj = {}; invoices.forEach(iv => invcObj[iv.id] = iv);
   const batObj = {}; batches.forEach(b => batObj[b.id] = b);
 
-  db.ref('stores/' + currentUser.uid).set({
+  updateSyncStatus('syncing');
+
+  return db.ref('stores/' + uid).set({
     inventory: invObj,
     sales: salObj,
     expenses: expObj,
     extraIncomes: extObj,
     invoices: invcObj,
     batches: batObj
+  }).then(() => {
+    /* نجاح الكتابة = النسخة المحلية أصبحت متزامنة. */
+    if (currentUser && currentUser.uid === uid) {
+      saveLocalBackup(false);
+      updateSyncStatus('cloud');
+    }
+    return true;
+  }).catch(err => {
+    console.warn('فشلت المزامنة السحابية:', err);
+    /* dirty تبقى true لأن البيانات لم تصل إلى Firebase. */
+    saveLocalBackup(true);
+    updateSyncStatus('local');
+    return false;
   });
+}
+
+function syncToCloud() {
+  recalculateAllSalesProfits();
+  renderAll();
+
+  if (document.getElementById('debtsModal')?.style.display === 'flex') renderDebtsModalContent();
+  if (document.getElementById('batchModal')?.style.display === 'flex') renderBatchesModalContent();
+
+  /* كل حركة تحفظ محلياً أولاً، حتى لو انقطع الإنترنت أو فشلت Firebase. */
+  saveLocalBackup(true);
+
+  /* لا يوجد أي set() قبل اكتمال أول قراءة آمنة من Firebase. */
+  if (!currentUser || !isCloudReady) {
+    updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
+    return;
+  }
+
+  writeCurrentDataToCloud();
 }
 
 /* --- النسخ الاحتياطي والاسترجاع بصيغة JSON --- */
