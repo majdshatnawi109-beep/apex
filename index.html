@@ -877,6 +877,15 @@
         </div>
       </div>
 
+      <div class="stat-card full" style="border:1.5px solid #a7f3d0; background:linear-gradient(135deg,#ecfdf5,#f0fdf4);">
+        <div class="stat-label" style="color:#065f46;">
+          <i data-lucide="landmark" class="ico" style="color:#059669;"></i>
+          <span>إجمالي المبالغ بالسوق</span>
+        </div>
+        <div class="stat-val" id="statMarketTotal" style="color:#047857;">0 JOD</div>
+        <div class="stat-sub" id="statMarketBreakdown" style="color:#065f46;">الأجهزة + الذمم + الديون + الأقساط</div>
+      </div>
+
       <div class="stat-card clickable" onclick="openPdfReport()" title="اضغط لتجهيز كشف PDF">
         <div class="stat-label" style="color:#1e40af;">
           <i data-lucide="smartphone" class="ico" style="color:#2563eb;"></i>
@@ -1460,6 +1469,38 @@
     <div id="extraIncomeList"></div>
   </div>
 
+  <!-- الديون الشخصية -->
+  <div id="sec-personalDebts" class="section">
+    <div class="inv-total-bar" style="background:linear-gradient(135deg,#78350f 0%,#b45309 100%);">
+      <span>الديون الشخصية</span>
+      <span style="color:#fef3c7;font-size:15px;" id="personalDebtTotalBar">0 JOD</span>
+    </div>
+    <div class="card">
+      <h3 class="section-title" style="margin-bottom:13px;"><i data-lucide="hand-coins" class="ico-lg" style="color:#d97706;"></i><span>إضافة دين</span></h3>
+      <input type="hidden" id="personalDebtId">
+      <div class="form-group"><label>اسم الشخص</label><input type="text" id="personalDebtName" placeholder="مثال: أحمد محمد"></div>
+      <div class="form-group"><label>المبلغ (JOD)</label><input type="number" id="personalDebtAmount" placeholder="0.00" step="0.5" min="0"></div>
+      <div class="form-group"><label>ملاحظات</label><textarea id="personalDebtNote" placeholder="ملاحظات اختيارية"></textarea></div>
+      <button class="btn btn-primary" onclick="savePersonalDebt()"><i data-lucide="save" class="ico"></i><span id="personalDebtModalTitle">حفظ الدين</span></button>
+    </div>
+    <div class="section-head"><h4 class="section-title" style="font-size:15px;"><i data-lucide="list" class="ico"></i><span>سجل الديون</span></h4></div>
+    <div id="personalDebtsList"></div>
+  </div>
+
+  <!-- الأقساط -->
+  <div id="sec-installments" class="section">
+    <div class="inv-total-bar" style="background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 100%);">
+      <span>أقساط السوق</span>
+      <span style="color:#dbeafe;font-size:15px;" id="installmentsTotalBar">0 JOD</span>
+    </div>
+    <div class="card">
+      <h3 class="section-title" style="margin-bottom:13px;"><i data-lucide="calendar-clock" class="ico-lg" style="color:#2563eb;"></i><span>المبلغ المتبقي من الأقساط</span></h3>
+      <div style="font-size:12px;color:var(--muted);font-weight:700;line-height:1.6;margin-bottom:12px;">هذه الخانة مستقلة عن جميع حسابات البرنامج. أدخل فيها إجمالي المبلغ الذي ما زال لك في السوق من الأقساط.</div>
+      <div class="form-group"><label>إجمالي الأقساط المتبقية (JOD)</label><input type="number" id="installmentsAmountInput" placeholder="0.00" step="0.5" min="0"></div>
+      <button class="btn btn-blue" onclick="saveInstallmentsAmount()"><i data-lucide="save" class="ico"></i><span>حفظ مبلغ الأقساط</span></button>
+    </div>
+  </div>
+
   <!-- المصروفات والنسخ الاحتياطي -->
   <div id="sec-exp" class="section">
     <div class="inv-total-bar" style="background: linear-gradient(135deg, #78350f 0%, #b45309 100%);">
@@ -1878,6 +1919,14 @@
     <span class="nav-icon"><i data-lucide="badge-plus" class="ico"></i></span>
     <span>ربح خارجي</span>
   </button>
+  <button class="nav-item" onclick="switchTab('personalDebts')" id="nav-personalDebts">
+    <span class="nav-icon"><i data-lucide="hand-coins" class="ico"></i></span>
+    <span>الديون</span>
+  </button>
+  <button class="nav-item" onclick="switchTab('installments')" id="nav-installments">
+    <span class="nav-icon"><i data-lucide="calendar-clock" class="ico"></i></span>
+    <span>الأقساط</span>
+  </button>
   <button class="nav-item" onclick="switchTab('exp')" id="nav-exp">
     <span class="nav-icon"><i data-lucide="receipt" class="ico"></i></span>
     <span>المصروفات</span>
@@ -1944,6 +1993,8 @@ let expenses = [];
 let extraIncomes = [];
 let invoices = [];
 let batches = [];
+let personalDebts = [];
+let installmentsAmount = 0;
 let currentFundingSource = 'own';
 let currentCond = 'new';
 let currentFilter = 'all';
@@ -1999,7 +2050,9 @@ function buildLocalBackupData() {
     expenses: Array.isArray(expenses) ? expenses : [],
     extraIncomes: Array.isArray(extraIncomes) ? extraIncomes : [],
     invoices: Array.isArray(invoices) ? invoices : [],
-    batches: Array.isArray(batches) ? batches : []
+    batches: Array.isArray(batches) ? batches : [],
+    personalDebts: Array.isArray(personalDebts) ? personalDebts : [],
+    installmentsAmount: Number(installmentsAmount || 0)
   };
 }
 
@@ -2054,7 +2107,7 @@ function hasCollectionData(value) {
 
 function hasAnyData(data) {
   if (!data || typeof data !== 'object') return false;
-  return ['inventory', 'sales', 'expenses', 'extraIncomes', 'invoices', 'batches']
+  return ['inventory', 'sales', 'expenses', 'extraIncomes', 'invoices', 'batches', 'personalDebts']
     .some(key => hasCollectionData(data[key]));
 }
 
@@ -2075,6 +2128,8 @@ function applyData(data, fallbackData = null) {
   extraIncomes = pick('extraIncomes').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
   invoices = pick('invoices').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
   batches = pick('batches').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
+  personalDebts = pick('personalDebts').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
+  installmentsAmount = Number(source.installmentsAmount ?? fallback.installmentsAmount ?? 0) || 0;
 
   recalculateAllSalesProfits();
   renderAll();
@@ -2404,6 +2459,7 @@ function writeCurrentDataToCloud() {
   const extObj = {}; extraIncomes.forEach(ex => extObj[ex.id] = ex);
   const invcObj = {}; invoices.forEach(iv => invcObj[iv.id] = iv);
   const batObj = {}; batches.forEach(b => batObj[b.id] = b);
+  const pdObj = {}; personalDebts.forEach(d => pdObj[d.id] = d);
 
   updateSyncStatus('syncing');
 
@@ -2413,7 +2469,9 @@ function writeCurrentDataToCloud() {
     expenses: expObj,
     extraIncomes: extObj,
     invoices: invcObj,
-    batches: batObj
+    batches: batObj,
+    personalDebts: pdObj,
+    installmentsAmount: Number(installmentsAmount || 0)
   }).then(() => {
     /* نجاح الكتابة = النسخة المحلية أصبحت متزامنة. */
     if (currentUser && currentUser.uid === uid) {
@@ -2461,7 +2519,9 @@ function exportFullBackupJson() {
       expenses,
       extraIncomes,
       invoices,
-      batches
+      batches,
+      personalDebts,
+      installmentsAmount: Number(installmentsAmount || 0)
     }
   };
   const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: "application/json;charset=utf-8" });
@@ -2493,6 +2553,11 @@ function importFullBackupJson(event) {
       extraIncomes = Array.isArray(d.extraIncomes) ? d.extraIncomes : [];
       invoices = Array.isArray(d.invoices) ? d.invoices : [];
       batches = Array.isArray(d.batches) ? d.batches : [];
+      personalDebts = Array.isArray(d.personalDebts) ? d.personalDebts : [];
+      installmentsAmount = Number(d.installmentsAmount || 0) || 0;
+      renderAll();
+      renderPersonalDebts();
+      renderInstallments();
       syncToCloud();
       showToast("تمت استعادة النسخة الاحتياطية ومزامنتها");
     } catch (err) {
@@ -2522,6 +2587,94 @@ function updateBackButton() {
   backBtn.style.display = (tabHistory.length > 1 && currentTab !== 'home') ? 'inline-flex' : 'none';
 }
 
+
+function renderPersonalDebts() {
+  const el = document.getElementById('personalDebtsList');
+  if (!el) return;
+  if (!personalDebts.length) {
+    el.innerHTML = '<div class="empty-state">لا توجد ديون مسجلة حالياً</div>';
+    return;
+  }
+  const total = personalDebts.reduce((sum,d)=>sum+Number(d.amount||0),0);
+  const totalBar = document.getElementById('personalDebtTotalBar');
+  if (totalBar) totalBar.textContent = `${formatJod(total)} JOD`;
+  el.innerHTML = `<div class="stat-card full" style="margin-bottom:12px;"><div class="stat-label">إجمالي الديون عليك/لك</div><div class="stat-value">${formatJod(total)} JOD</div></div>` + personalDebts.map(d => `
+    <div class="card" style="margin-bottom:10px;border-right:4px solid #f59e0b;">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
+        <div style="min-width:0;"><div style="font-size:15px;font-weight:900;">${escapeHtml(d.name || 'بدون اسم')}</div><div style="font-size:20px;font-weight:900;color:#b45309;margin-top:5px;">${formatJod(d.amount)} JOD</div>${d.note ? `<div style="font-size:12px;color:var(--muted);margin-top:6px;">${escapeHtml(d.note)}</div>` : ''}</div>
+        <div style="display:flex;gap:6px;"><button class="btn btn-sm" onclick="editPersonalDebt('${d.id}')">تعديل</button><button class="btn btn-sm btn-danger" onclick="deletePersonalDebt('${d.id}')">حذف</button></div>
+      </div>
+    </div>`).join('');
+  refreshIcons();
+}
+
+function openPersonalDebtForm() {
+  document.getElementById('personalDebtId').value='';
+  document.getElementById('personalDebtName').value='';
+  document.getElementById('personalDebtAmount').value='';
+  document.getElementById('personalDebtNote').value='';
+  document.getElementById('personalDebtModalTitle').textContent='إضافة دين';
+  document.getElementById('personalDebtModal').style.display='flex';
+}
+function closePersonalDebtForm() { document.getElementById('personalDebtModal').style.display='none'; }
+function savePersonalDebt() {
+  const name=document.getElementById('personalDebtName').value.trim();
+  const amount=Number(document.getElementById('personalDebtAmount').value);
+  const note=document.getElementById('personalDebtNote').value.trim();
+  const id=document.getElementById('personalDebtId').value;
+  if(!name) return showToast('اكتب اسم الشخص');
+  if(!Number.isFinite(amount) || amount<0) return showToast('أدخل مبلغاً صحيحاً');
+  const obj={id:id||('pd_'+Date.now()),name,amount,note,updatedAt:new Date().toISOString()};
+  if(id){ const i=personalDebts.findIndex(d=>d.id===id); if(i>=0) personalDebts[i]=obj; } else personalDebts.unshift(obj);
+  closePersonalDebtForm(); renderPersonalDebts(); syncToCloud(); showToast('تم حفظ الدين');
+}
+function editPersonalDebt(id) {
+  const d=personalDebts.find(x=>x.id===id); if(!d) return;
+  document.getElementById('personalDebtId').value=d.id; document.getElementById('personalDebtName').value=d.name||''; document.getElementById('personalDebtAmount').value=d.amount??''; document.getElementById('personalDebtNote').value=d.note||''; document.getElementById('personalDebtModalTitle').textContent='تعديل الدين'; document.getElementById('personalDebtModal').style.display='flex';
+}
+function deletePersonalDebt(id) {
+  const d=personalDebts.find(x=>x.id===id); if(!d) return;
+  if(!confirm('حذف هذا الدين من القائمة؟')) return;
+  personalDebts=personalDebts.filter(x=>x.id!==id); renderPersonalDebts(); syncToCloud(); showToast('تم حذف الدين');
+}
+
+function renderInstallments() {
+  const amount = Number(installmentsAmount || 0);
+  const input = document.getElementById('installmentsAmountInput');
+  if (input && document.activeElement !== input) input.value = amount || '';
+  const bar = document.getElementById('installmentsTotalBar');
+  if (bar) bar.textContent = `${formatJod(amount)} JOD`;
+  updateMarketTotal();
+}
+
+function saveInstallmentsAmount() {
+  const input = document.getElementById('installmentsAmountInput');
+  const amount = Number(input?.value || 0);
+  if (!Number.isFinite(amount) || amount < 0) return showToast('أدخل مبلغ أقساط صحيح');
+  installmentsAmount = amount;
+  renderInstallments();
+  syncToCloud();
+  showToast('تم حفظ مبلغ الأقساط');
+}
+
+function updateMarketTotal() {
+  let deviceCost = 0;
+  inventory.forEach(i => { if (!isConsignmentItem(i)) deviceCost += Number(i.buyPrice || 0); });
+  sales.forEach(s => {
+    if (isOpenDebt(s) && s.item && !s.item.batchId && !isConsignmentItem(s.item)) {
+      deviceCost += Math.max(0, Number(s.item.buyPrice || 0) - Number(s.paid || 0));
+    }
+  });
+  deviceCost += batches.reduce((sum,b) => sum + getBatchStats(b).remainingCost, 0);
+  const personal = personalDebts.reduce((sum,d) => sum + Number(d.amount || 0), 0);
+  const installments = Number(installmentsAmount || 0);
+  const total = deviceCost + personal + installments;
+  const el = document.getElementById('statMarketTotal');
+  if (el) el.innerText = maskMoney(formatJod(total) + ' JOD');
+  const br = document.getElementById('statMarketBreakdown');
+  if (br) br.textContent = `تكلفة الأجهزة والذمم: ${formatJod(deviceCost)} • ديون: ${formatJod(personal)} • أقساط: ${formatJod(installments)} JOD`;
+}
+
 function switchTab(tab, isNewAdd = false) {
   if (tab !== 'add') stopImeiScanner();
   const currentTab = tabHistory[tabHistory.length - 1];
@@ -2532,6 +2685,8 @@ function switchTab(tab, isNewAdd = false) {
   document.getElementById('nav-' + tab).classList.add('active');
   if (isNewAdd) resetForm();
   if (tab === 'sell') updateSellHint();
+  if (tab === 'personalDebts') renderPersonalDebts();
+  if (tab === 'installments') renderInstallments();
   if (tab === 'invoices' && !document.getElementById('invNumberInput').value.trim()) {
     document.getElementById('invNumberInput').value = generateNextInvoiceNumber();
   }
@@ -2551,6 +2706,7 @@ function goBack() {
   if (document.getElementById('editSaleModal').style.display === 'flex') return closeEditSaleModal();
   if (document.getElementById('pdfModal').style.display === 'flex') return closePdf();
   if (document.getElementById('debtsModal').style.display === 'flex') return closeDebtsModal();
+  if (document.getElementById('personalDebtModal')?.style.display === 'flex') return closePersonalDebtForm();
 
   if (tabHistory.length > 1) {
     tabHistory.pop();
@@ -4505,6 +4661,9 @@ function renderAll() {
   document.getElementById('statExpensesSub').innerHTML = `<span>هذا الشهر: ${maskMoney(formatJod(monthExpenses) + " JOD")}</span><i data-lucide="arrow-up-left" class="ico-sm"></i>`;
   document.getElementById('statDebts').innerText = maskMoney(formatJod(totalDebt) + " JOD");
   document.getElementById('statDebtsCount').innerText = `${debtCount} ذمم جارية`;
+  renderInstallments();
+  renderPersonalDebts();
+  updateMarketTotal();
   updatePrivacyEyeIcons();
 
   if (staleItems.length > 0) {
