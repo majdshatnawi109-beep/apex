@@ -921,6 +921,9 @@
           <div style="background:rgba(255,255,255,0.82); border:1px solid #a7f3d0; border-radius:10px; padding:6px 9px; display:flex; justify-content:space-between;">
             <span>متبقي الأقساط:</span><span id="wealthInstVal" style="color:#2563eb;">0 JOD</span>
           </div>
+          <div style="background:rgba(255,255,255,0.82); border:1px solid #ddd6fe; border-radius:10px; padding:6px 9px; display:flex; justify-content:space-between;">
+            <span>البنوك:</span><span id="wealthBanksVal" style="color:#7c3aed;">0 JOD</span>
+          </div>
         </div>
       </div>
 
@@ -1544,6 +1547,20 @@
     </div>
   </div>
 
+  <!-- البنوك -->
+  <div id="sec-banks" class="section">
+    <div class="inv-total-bar" style="background:linear-gradient(135deg,#4c1d95 0%,#7c3aed 100%);">
+      <span style="display:inline-flex; align-items:center; gap:6px;"><i data-lucide="landmark" class="ico"></i><span>البنوك</span></span>
+      <span style="color:#ede9fe;font-size:15px;" id="banksTotalBar">0 JOD</span>
+    </div>
+    <div class="card">
+      <h3 class="section-title" style="margin-bottom:13px;"><i data-lucide="building-2" class="ico-lg" style="color:#7c3aed;"></i><span>إجمالي أموال البنوك</span></h3>
+      <div style="font-size:12px;color:var(--muted);font-weight:700;line-height:1.6;margin-bottom:12px;">هذه الخانة مستقلة عن الأرباح والمخزون والديون. أدخل فيها إجمالي المبلغ الموجود لك في البنوك، وسيتم جمعه ضمن إجمالي أموالك الكامل فقط.</div>
+      <div class="form-group"><label>إجمالي مبلغ البنوك (JOD)</label><input type="number" id="banksAmountInput" placeholder="0.00" step="0.5" min="0"></div>
+      <button class="btn" style="background:linear-gradient(135deg,#8b5cf6 0%,#6d28d9 100%);color:#fff;box-shadow:0 6px 16px rgba(124,58,237,.22);" onclick="saveBanksAmount()"><i data-lucide="save" class="ico"></i><span>حفظ مبلغ البنوك</span></button>
+    </div>
+  </div>
+
   <!-- المصروفات والنسخ الاحتياطي -->
   <div id="sec-exp" class="section">
     <div class="inv-total-bar" style="background: linear-gradient(135deg, #78350f 0%, #b45309 100%);">
@@ -2116,6 +2133,10 @@
     <span class="nav-icon"><i data-lucide="calendar-clock" class="ico"></i></span>
     <span>الأقساط</span>
   </button>
+  <button class="nav-item" onclick="switchTab('banks')" id="nav-banks">
+    <span class="nav-icon"><i data-lucide="landmark" class="ico"></i></span>
+    <span>البنوك</span>
+  </button>
   <button class="nav-item" onclick="switchTab('exp')" id="nav-exp">
     <span class="nav-icon"><i data-lucide="receipt" class="ico"></i></span>
     <span>المصروفات</span>
@@ -2294,6 +2315,8 @@ function applyOwnerModeUI() {
     '#sec-personalDebts button',
     '#sec-installments button',
     '#sec-installments input',
+    '#sec-banks button',
+    '#sec-banks input',
     '#sec-exp button',
     '#sec-exp input',
     '#cashOnHandModal button',
@@ -2430,6 +2453,8 @@ const LOCAL_BACKUP_KEY = 'apex_jo_local_backup_v3';
 /* طابور حفظ سحابي يمنع أن تسبق كتابة قديمة كتابة أحدث. */
 let cloudWriteQueue = Promise.resolve();
 let cloudWriteVersion = 0;
+let cloudLastCommittedVersion = 0;
+let cloudWriteInFlight = 0;
 let lastLocalSaveAt = 0;
 
 function saveLocalBackupNow(isDirty = true) {
@@ -2456,17 +2481,18 @@ function updateSyncStatus(state) {
   if (state === 'syncing') {
     syncStatusTimer = setTimeout(() => {
       const cur = document.getElementById('syncStatus');
+      /* syncing لا تعني فشل المزامنة. ننتظر تأكيد Firebase الحقيقي،
+         ولا نحول الحالة إلى محلي تلقائياً بسبب بطء الشبكة. */
       if (cur && cur.dataset.state === 'syncing') {
-        saveLocalBackupNow(true);
-        updateSyncStatus('local');
+        if (!isFirebaseConnected) updateSyncStatus('local');
       }
     }, 12000);
   }
-  const el = document.getElementById('syncStatus');
-  if (!el) return;
+  const statusEl = document.getElementById('syncStatus');
+  if (!statusEl) return;
 
-  const dot = el.querySelector('.sync-dot');
-  const text = el.querySelector('span:last-child');
+  const dot = statusEl.querySelector('.sync-dot');
+  const text = statusEl.querySelector('span:last-child');
 
   const states = {
     syncing: { text: 'جاري المزامنة...', color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.14)', border: 'rgba(245, 158, 11, 0.32)', shadow: '#fbbf24' },
@@ -2475,9 +2501,9 @@ function updateSyncStatus(state) {
   };
 
   const cfg = states[state] || states.syncing;
-  el.style.background = cfg.bg;
-  el.style.color = cfg.color;
-  el.style.borderColor = cfg.border;
+  statusEl.style.background = cfg.bg;
+  statusEl.style.color = cfg.color;
+  statusEl.style.borderColor = cfg.border;
   if (dot) {
     dot.style.background = cfg.color;
     dot.style.boxShadow = `0 0 8px ${cfg.shadow}`;
@@ -2551,8 +2577,11 @@ function hasCollectionData(value) {
 
 function hasAnyData(data) {
   if (!data || typeof data !== 'object') return false;
-  return ['inventory', 'sales', 'expenses', 'extraIncomes', 'invoices', 'batches', 'personalDebts']
+  const hasCollections = ['inventory', 'sales', 'expenses', 'extraIncomes', 'invoices', 'batches', 'personalDebts']
     .some(key => hasCollectionData(data[key]));
+  const hasFinancialTotals = ['installmentsAmount', 'banksAmount', 'cashOnHand']
+    .some(key => Number(data[key] || 0) !== 0);
+  return hasCollections || hasFinancialTotals;
 }
 
 function applyData(data, fallbackData = null) {
@@ -2744,17 +2773,50 @@ auth.onAuthStateChanged(user => {
   }
 });
 
+let loginInFlight = false;
+
 function doLogin() {
-  const email = document.getElementById('loginEmail').value.trim();
-  const pass = document.getElementById('loginPass').value;
+  if (loginInFlight) return;
+  const email = document.getElementById('loginEmail')?.value.trim() || '';
+  const pass = document.getElementById('loginPass')?.value || '';
   const loginBtn = document.getElementById('loginBtn');
-  loginBtn.innerHTML = `<i data-lucide="loader-2" class="ico"></i><span>جاري الدخول...</span>`;
-  refreshIcons();
-  auth.signInWithEmailAndPassword(email, pass).catch(() => {
-    document.getElementById('authErr').innerText = "خطأ في البريد أو كلمة السر";
-    loginBtn.innerHTML = `<i data-lucide="log-in" class="ico"></i><span>تسجيل الدخول</span>`;
+  const errEl = document.getElementById('authErr');
+
+  if (!email || !pass) {
+    if (errEl) errEl.textContent = 'أدخل البريد الإلكتروني وكلمة السر';
+    return;
+  }
+
+  loginInFlight = true;
+  if (errEl) errEl.textContent = '';
+  if (loginBtn) {
+    loginBtn.disabled = true;
+    loginBtn.innerHTML = `<i data-lucide="loader-2" class="ico"></i><span>جاري الدخول...</span>`;
     refreshIcons();
-  });
+  }
+
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('auth-timeout')), 15000)
+  );
+
+  Promise.race([auth.signInWithEmailAndPassword(email, pass), timeout])
+    .catch(err => {
+      const code = err?.code || '';
+      let msg = 'تعذر تسجيل الدخول';
+      if (code === 'auth/invalid-email') msg = 'البريد الإلكتروني غير صحيح';
+      else if (code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-credential') msg = 'البريد الإلكتروني أو كلمة السر غير صحيحة';
+      else if (code === 'auth/too-many-requests') msg = 'تمت محاولات كثيرة، حاول لاحقاً';
+      else if (err?.message === 'auth-timeout') msg = 'تسجيل الدخول تأخر بسبب الاتصال بالإنترنت أو Firebase. حاول مرة أخرى';
+      if (errEl) errEl.textContent = msg;
+    })
+    .finally(() => {
+      loginInFlight = false;
+      if (loginBtn) {
+        loginBtn.disabled = false;
+        loginBtn.innerHTML = `<i data-lucide="log-in" class="ico"></i><span>تسجيل الدخول</span>`;
+        refreshIcons();
+      }
+    });
 }
 
 function recalculateAllSalesProfits() {
@@ -2848,7 +2910,7 @@ function listenData() {
     } else {
       const lb = getLocalBackup();
       if (lb?.dirty && hasAnyData(lb.data)) {
-        writeCurrentDataToCloud();
+        if (cloudWriteInFlight === 0) writeCurrentDataToCloud();
       } else {
         updateSyncStatus('cloud');
       }
@@ -2864,6 +2926,21 @@ function listenData() {
     const localData = localBackup?.data || null;
     const cloudHasData = hasAnyData(data);
     const localHasData = hasAnyData(localData);
+
+    /* تجاهل صدى كتابة Firebase الحالية حتى لا يعيد listener الكتابة إلى السحابة بلا نهاية.
+       إذا كان هناك تعديل أحدث، نترك طابور الكتابة يكمله ولا نستبدل بيانات الجهاز به. */
+    if (cloudWriteInFlight > 0) {
+      /* snapshot أثناء الكتابة الحالية هو صدى متوقع من Firebase، فلا نبدأ كتابة ثانية ولا نعيد حالة المزامنة من الصفر. */
+      if (cloudWriteVersion > cloudLastCommittedVersion) {
+        return;
+      }
+      applyData(data, null);
+      isCloudReady = true;
+      lastCloudSnapshotHadData = cloudHasData;
+      saveLocalBackup(false);
+      updateSyncStatus(isFirebaseConnected ? 'cloud' : 'local');
+      return;
+    }
 
     /* Anti-Wipe: إذا كانت السحابة فارغة تماماً وتوجد نسخة محلية عليها بيانات، نحفظها في السحابة بأمان. */
     if (!cloudHasData && localHasData) {
@@ -2881,8 +2958,13 @@ function listenData() {
       applyData(data, localData);
       isCloudReady = true;
       lastCloudSnapshotHadData = cloudHasData;
-      updateSyncStatus('syncing');
-      writeCurrentDataToCloud();
+      /* لا نبقي الواجهة على جاري المزامنة لمجرد وصول snapshot محلي متسخ؛
+         عملية الكتابة نفسها هي التي تحدد النتيجة الحقيقية: cloud عند نجاح Firebase أو local عند الفشل. */
+      if (cloudWriteInFlight === 0) {
+        writeCurrentDataToCloud();
+      } else {
+        updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
+      }
       return;
     }
 
@@ -2938,6 +3020,7 @@ function writeCurrentDataToCloud() {
     const pdObj = {}; snapshot.personalDebts.forEach(d => pdObj[d.id] = d);
 
     updateSyncStatus('syncing');
+    cloudWriteInFlight++;
 
     return Promise.race([db.ref('stores/' + uid).set({
       inventory: invObj,
@@ -2951,10 +3034,16 @@ function writeCurrentDataToCloud() {
       banksAmount: snapshot.banksAmount,
       cashOnHand: snapshot.cashOnHand
     }), new Promise((_, reject) => setTimeout(() => reject(new Error('cloud-timeout')), 10000))]).then(() => {
+      cloudLastCommittedVersion = Math.max(cloudLastCommittedVersion, version);
       /* لا نعلن السحابة مكتملة إذا كان هناك تعديل أحدث ينتظر الحفظ. */
       if (currentUser && currentUser.uid === uid && version === cloudWriteVersion) {
         saveLocalBackupNow(false);
+        /* set() نجح فعلياً؛ هذه هي أقوى إشارة على أن البيانات وصلت إلى Firebase. */
         updateSyncStatus('cloud');
+      } else if (cloudWriteVersion > version) {
+        updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
+      } else {
+        updateSyncStatus(isFirebaseConnected ? 'cloud' : 'local');
       }
       return true;
     }).catch(err => {
@@ -2962,6 +3051,8 @@ function writeCurrentDataToCloud() {
       saveLocalBackupNow(true);
       updateSyncStatus('local');
       return false;
+    }).finally(() => {
+      cloudWriteInFlight = Math.max(0, cloudWriteInFlight - 1);
     });
   };
 
@@ -3219,22 +3310,9 @@ function savePersonalDebt() {
   renderPersonalDebts();
   updateMarketTotal();
 
-  // حفظ فوري وسريع مباشرة على مسار الديون في السحابة + تحديث النسخة الكاملة
-  if (currentUser && isCloudReady) {
-    const pdObj = {};
-    personalDebts.forEach(d => pdObj[d.id] = d);
-    db.ref('stores/' + currentUser.uid + '/personalDebts').set(pdObj)
-      .then(() => {
-        saveLocalBackup(false);
-        updateSyncStatus('cloud');
-      })
-      .catch(() => {
-        saveLocalBackup(true);
-        updateSyncStatus('local');
-      });
-  } else {
-    syncToCloud();
-  }
+  // يمر حفظ الديون عبر نفس طابور المزامنة الرئيسي حتى لا تتعارض
+  // كتابة جزئية مع كتابة كاملة أحدث منها.
+  syncToCloud();
 
   refreshIcons();
   showToast(id ? 'تم تعديل الدين وحفظه فوراً' : 'تم حفظ الدين فوراً');
@@ -3267,15 +3345,7 @@ function deletePersonalDebt(id) {
       saveLocalBackup(true);
       renderPersonalDebts();
       updateMarketTotal();
-      if (currentUser && isCloudReady) {
-        const pdObj = {};
-        personalDebts.forEach(item => pdObj[item.id] = item);
-        db.ref('stores/' + currentUser.uid + '/personalDebts').set(pdObj)
-          .then(() => { saveLocalBackup(false); updateSyncStatus('cloud'); })
-          .catch(() => { saveLocalBackup(true); updateSyncStatus('local'); });
-      } else {
-        syncToCloud();
-      }
+      syncToCloud();
       refreshIcons();
       showToast('تم حذف الدين');
     }
@@ -3300,6 +3370,26 @@ function saveInstallmentsAmount() {
   renderInstallments();
   syncToCloud();
   showToast('تم حفظ مبلغ الأقساط');
+}
+
+function renderBanks() {
+  const amount = Number(banksAmount || 0);
+  const input = document.getElementById('banksAmountInput');
+  if (input && document.activeElement !== input) input.value = amount || '';
+  const bar = document.getElementById('banksTotalBar');
+  if (bar) bar.textContent = `${formatJod(amount)} JOD`;
+  updateMarketTotal();
+}
+
+function saveBanksAmount() {
+  if (!requireOwnerMode()) return;
+  const input = document.getElementById('banksAmountInput');
+  const amount = Number(input?.value || 0);
+  if (!Number.isFinite(amount) || amount < 0) return showToast('أدخل مبلغ بنوك صحيح');
+  banksAmount = formatJod(amount);
+  renderBanks();
+  syncToCloud();
+  showToast('تم حفظ مبلغ البنوك');
 }
 
 function openCashModal() {
@@ -3371,6 +3461,7 @@ function switchTab(tab, isNewAdd = false) {
   if (tab === 'sell') updateSellHint();
   if (tab === 'personalDebts') renderPersonalDebts();
   if (tab === 'installments') renderInstallments();
+  if (tab === 'banks') renderBanks();
   if (tab === 'invoices' && !document.getElementById('invNumberInput').value.trim()) {
     document.getElementById('invNumberInput').value = generateNextInvoiceNumber();
   }
@@ -5517,6 +5608,7 @@ function renderAll() {
   renderExtraIncomes();
   renderExpenses();
   renderInv();
+  renderBanks();
   refreshIcons();
   // إعادة تطبيق القفل بعد إنشاء القوائم الديناميكية عبر innerHTML.
   applyOwnerModeUI();
