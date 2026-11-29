@@ -2453,9 +2453,10 @@ const LOCAL_BACKUP_KEY = 'apex_jo_local_backup_v3';
 /* طابور حفظ سحابي يمنع أن تسبق كتابة قديمة كتابة أحدث. */
 let cloudWriteQueue = Promise.resolve();
 let cloudWriteVersion = 0;
-let cloudLastCommittedVersion = 0;
-let cloudWriteInFlight = 0;
 let lastLocalSaveAt = 0;
+let cloudInitPromise = null;
+let cloudInitToken = 0;
+let pendingCloudWrite = false;
 
 function saveLocalBackupNow(isDirty = true) {
   saveLocalBackup(isDirty);
@@ -2584,13 +2585,15 @@ function hasAnyData(data) {
   return hasCollections || hasFinancialTotals;
 }
 
-function applyData(data, fallbackData = null) {
+function applyData(data, fallbackData = null, preferFallback = false) {
   const source = data || {};
   const fallback = fallbackData || {};
 
   const pick = (key) => {
     const cloudList = collectionToArray(source[key]);
     const localList = collectionToArray(fallback[key]);
+    /* عند وجود تعديل محلي غير مرفوع، تكون النسخة المحلية هي المصدر حتى لا تضيع الحركة. */
+    if (preferFallback && localList.length > 0) return localList;
     /* Anti-Wipe: لا نستبدل بيانات محلية موجودة بقائمة سحابية فارغة. */
     return cloudList.length > 0 ? cloudList : localList;
   };
@@ -2602,9 +2605,9 @@ function applyData(data, fallbackData = null) {
   invoices = pick('invoices').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
   batches = pick('batches').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
   personalDebts = pick('personalDebts').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
-  installmentsAmount = Number(source.installmentsAmount ?? fallback.installmentsAmount ?? 0) || 0;
-  banksAmount = Number(source.banksAmount ?? fallback.banksAmount ?? 0) || 0;
-  cashOnHand = Number(source.cashOnHand ?? fallback.cashOnHand ?? 0) || 0;
+  installmentsAmount = Number((preferFallback ? fallback.installmentsAmount : (source.installmentsAmount ?? fallback.installmentsAmount)) ?? 0) || 0;
+  banksAmount = Number((preferFallback ? fallback.banksAmount : (source.banksAmount ?? fallback.banksAmount)) ?? 0) || 0;
+  cashOnHand = Number((preferFallback ? fallback.cashOnHand : (source.cashOnHand ?? fallback.cashOnHand)) ?? 0) || 0;
 
   recalculateAllSalesProfits();
   renderAll();
@@ -2758,6 +2761,11 @@ auth.onAuthStateChanged(user => {
   isFirebaseConnected = false;
   localBackupLoaded = false;
   lastCloudSnapshotHadData = false;
+  cloudInitPromise = null;
+  cloudInitToken++;
+  cloudWriteQueue = Promise.resolve();
+  cloudWriteVersion = 0;
+  pendingCloudWrite = false;
 
   if (user) {
     currentUser = user;
@@ -2773,50 +2781,17 @@ auth.onAuthStateChanged(user => {
   }
 });
 
-let loginInFlight = false;
-
 function doLogin() {
-  if (loginInFlight) return;
-  const email = document.getElementById('loginEmail')?.value.trim() || '';
-  const pass = document.getElementById('loginPass')?.value || '';
+  const email = document.getElementById('loginEmail').value.trim();
+  const pass = document.getElementById('loginPass').value;
   const loginBtn = document.getElementById('loginBtn');
-  const errEl = document.getElementById('authErr');
-
-  if (!email || !pass) {
-    if (errEl) errEl.textContent = 'أدخل البريد الإلكتروني وكلمة السر';
-    return;
-  }
-
-  loginInFlight = true;
-  if (errEl) errEl.textContent = '';
-  if (loginBtn) {
-    loginBtn.disabled = true;
-    loginBtn.innerHTML = `<i data-lucide="loader-2" class="ico"></i><span>جاري الدخول...</span>`;
+  loginBtn.innerHTML = `<i data-lucide="loader-2" class="ico"></i><span>جاري الدخول...</span>`;
+  refreshIcons();
+  auth.signInWithEmailAndPassword(email, pass).catch(() => {
+    document.getElementById('authErr').innerText = "خطأ في البريد أو كلمة السر";
+    loginBtn.innerHTML = `<i data-lucide="log-in" class="ico"></i><span>تسجيل الدخول</span>`;
     refreshIcons();
-  }
-
-  const timeout = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error('auth-timeout')), 15000)
-  );
-
-  Promise.race([auth.signInWithEmailAndPassword(email, pass), timeout])
-    .catch(err => {
-      const code = err?.code || '';
-      let msg = 'تعذر تسجيل الدخول';
-      if (code === 'auth/invalid-email') msg = 'البريد الإلكتروني غير صحيح';
-      else if (code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-credential') msg = 'البريد الإلكتروني أو كلمة السر غير صحيحة';
-      else if (code === 'auth/too-many-requests') msg = 'تمت محاولات كثيرة، حاول لاحقاً';
-      else if (err?.message === 'auth-timeout') msg = 'تسجيل الدخول تأخر بسبب الاتصال بالإنترنت أو Firebase. حاول مرة أخرى';
-      if (errEl) errEl.textContent = msg;
-    })
-    .finally(() => {
-      loginInFlight = false;
-      if (loginBtn) {
-        loginBtn.disabled = false;
-        loginBtn.innerHTML = `<i data-lucide="log-in" class="ico"></i><span>تسجيل الدخول</span>`;
-        refreshIcons();
-      }
-    });
+  });
 }
 
 function recalculateAllSalesProfits() {
@@ -2894,32 +2869,29 @@ function listenData() {
   const uid = currentUser.uid;
   const ref = db.ref('stores/' + uid);
   const connectedRef = db.ref('.info/connected');
+  const initToken = ++cloudInitToken;
   activeCloudRef = ref;
   activeConnectedRef = connectedRef;
   cloudListenerAttached = true;
   updateSyncStatus('syncing');
 
   activeConnectedHandler = snap => {
-    /* تجاهل أي حدث متأخر إذا تغيّر المستخدم. */
-    if (!currentUser || currentUser.uid !== uid) return;
+    if (!currentUser || currentUser.uid !== uid || initToken !== cloudInitToken) return;
     isFirebaseConnected = snap.val() === true;
     if (!isFirebaseConnected) {
       updateSyncStatus('local');
     } else if (!isCloudReady) {
       updateSyncStatus('syncing');
+    } else if (pendingCloudWrite || getLocalBackup()?.dirty) {
+      writeCurrentDataToCloud();
     } else {
-      const lb = getLocalBackup();
-      if (lb?.dirty && hasAnyData(lb.data)) {
-        if (cloudWriteInFlight === 0) writeCurrentDataToCloud();
-      } else {
-        updateSyncStatus('cloud');
-      }
+      updateSyncStatus('cloud');
     }
   };
   connectedRef.on('value', activeConnectedHandler);
 
   activeCloudHandler = snap => {
-    if (!currentUser || currentUser.uid !== uid) return;
+    if (!currentUser || currentUser.uid !== uid || initToken !== cloudInitToken) return;
 
     const data = snap.val() || {};
     const localBackup = getLocalBackup();
@@ -2927,55 +2899,54 @@ function listenData() {
     const cloudHasData = hasAnyData(data);
     const localHasData = hasAnyData(localData);
 
-    /* تجاهل صدى كتابة Firebase الحالية حتى لا يعيد listener الكتابة إلى السحابة بلا نهاية.
-       إذا كان هناك تعديل أحدث، نترك طابور الكتابة يكمله ولا نستبدل بيانات الجهاز به. */
-    if (cloudWriteInFlight > 0) {
-      /* snapshot أثناء الكتابة الحالية هو صدى متوقع من Firebase، فلا نبدأ كتابة ثانية ولا نعيد حالة المزامنة من الصفر. */
-      if (cloudWriteVersion > cloudLastCommittedVersion) {
-        return;
-      }
-      applyData(data, null);
+    /* إذا كانت هناك تعديلات محلية غير مرفوعة، لا نستبدلها بنسخة Firebase الأقدم. */
+    if (localBackup?.dirty && localHasData) {
+      applyData(localData);
       isCloudReady = true;
       lastCloudSnapshotHadData = cloudHasData;
-      saveLocalBackup(false);
-      updateSyncStatus(isFirebaseConnected ? 'cloud' : 'local');
+      pendingCloudWrite = true;
+      updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
+      if (isFirebaseConnected) writeCurrentDataToCloud();
       return;
     }
 
-    /* Anti-Wipe: إذا كانت السحابة فارغة تماماً وتوجد نسخة محلية عليها بيانات، نحفظها في السحابة بأمان. */
+    /* إذا كانت السحابة فارغة تماماً وتوجد نسخة محلية عليها بيانات، ارفعها. */
     if (!cloudHasData && localHasData) {
       applyData(data, localData);
       isCloudReady = true;
       lastCloudSnapshotHadData = false;
+      pendingCloudWrite = true;
       saveLocalBackup(true);
       updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
-      writeCurrentDataToCloud();
+      if (isFirebaseConnected) writeCurrentDataToCloud();
       return;
     }
 
-    /* إذا كانت هناك تعديلات محلية غير مرفوعة (dirty: true) وتوجد بيانات محلية، ندمج/نحتفظ بالتعديلات غير المرفوعة ونرفعها للسحابة. */
-    if (localBackup?.dirty && localHasData) {
-      applyData(data, localData);
-      isCloudReady = true;
-      lastCloudSnapshotHadData = cloudHasData;
-      /* لا نبقي الواجهة على جاري المزامنة لمجرد وصول snapshot محلي متسخ؛
-         عملية الكتابة نفسها هي التي تحدد النتيجة الحقيقية: cloud عند نجاح Firebase أو local عند الفشل. */
-      if (cloudWriteInFlight === 0) {
-        writeCurrentDataToCloud();
-      } else {
-        updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
-      }
-      return;
-    }
-
-    /* الحالة الطبيعية: بيانات Firebase هي المصدر الأساسي ولا نكتب فوقها تلقائياً عند الفتح. */
     applyData(data, null);
     isCloudReady = true;
     lastCloudSnapshotHadData = cloudHasData;
+    pendingCloudWrite = false;
     saveLocalBackup(false);
     updateSyncStatus(isFirebaseConnected ? 'cloud' : 'local');
   };
   ref.on('value', activeCloudHandler);
+
+  /* قراءة أولية صريحة: بعض WebView/QuickEdit لا يطلق on(value) في الوقت المتوقع. */
+  const initRead = ref.once('value');
+  cloudInitPromise = Promise.race([
+    initRead,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('firebase-init-timeout')), 8000))
+  ]);
+  cloudInitPromise.then(snap => {
+    if (!currentUser || currentUser.uid !== uid || initToken !== cloudInitToken) return;
+    isFirebaseConnected = true;
+    activeCloudHandler(snap);
+  }).catch(err => {
+    console.warn('تعذر تهيئة القراءة الأولى من Firebase:', err);
+    if (currentUser && currentUser.uid === uid && initToken === cloudInitToken && !isCloudReady) {
+      updateSyncStatus('local');
+    }
+  });
 }
 
 function writeCurrentDataToCloud() {
@@ -3020,7 +2991,6 @@ function writeCurrentDataToCloud() {
     const pdObj = {}; snapshot.personalDebts.forEach(d => pdObj[d.id] = d);
 
     updateSyncStatus('syncing');
-    cloudWriteInFlight++;
 
     return Promise.race([db.ref('stores/' + uid).set({
       inventory: invObj,
@@ -3034,25 +3004,19 @@ function writeCurrentDataToCloud() {
       banksAmount: snapshot.banksAmount,
       cashOnHand: snapshot.cashOnHand
     }), new Promise((_, reject) => setTimeout(() => reject(new Error('cloud-timeout')), 10000))]).then(() => {
-      cloudLastCommittedVersion = Math.max(cloudLastCommittedVersion, version);
       /* لا نعلن السحابة مكتملة إذا كان هناك تعديل أحدث ينتظر الحفظ. */
       if (currentUser && currentUser.uid === uid && version === cloudWriteVersion) {
+        pendingCloudWrite = false;
         saveLocalBackupNow(false);
-        /* set() نجح فعلياً؛ هذه هي أقوى إشارة على أن البيانات وصلت إلى Firebase. */
         updateSyncStatus('cloud');
-      } else if (cloudWriteVersion > version) {
-        updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
-      } else {
-        updateSyncStatus(isFirebaseConnected ? 'cloud' : 'local');
       }
       return true;
     }).catch(err => {
       console.warn('فشلت المزامنة السحابية:', err);
+      pendingCloudWrite = true;
       saveLocalBackupNow(true);
       updateSyncStatus('local');
       return false;
-    }).finally(() => {
-      cloudWriteInFlight = Math.max(0, cloudWriteInFlight - 1);
     });
   };
 
@@ -3076,12 +3040,18 @@ function syncToCloud() {
   /* كل حركة تحفظ محلياً أولاً، حتى لو انقطع الإنترنت أو فشلت Firebase. */
   saveLocalBackupNow(true);
 
-  /* لا يوجد أي set() قبل اكتمال أول قراءة آمنة من Firebase. */
-  if (!currentUser || !isCloudReady) {
+  /* إذا لم تكتمل القراءة الأولى بعد، علّم العملية لتُرفع فور جاهزية Firebase. */
+  if (!currentUser) {
+    updateSyncStatus('local');
+    return;
+  }
+  if (!isCloudReady) {
+    pendingCloudWrite = true;
     updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
     return;
   }
 
+  pendingCloudWrite = false;
   writeCurrentDataToCloud();
 }
 
@@ -5608,7 +5578,6 @@ function renderAll() {
   renderExtraIncomes();
   renderExpenses();
   renderInv();
-  renderBanks();
   refreshIcons();
   // إعادة تطبيق القفل بعد إنشاء القوائم الديناميكية عبر innerHTML.
   applyOwnerModeUI();
