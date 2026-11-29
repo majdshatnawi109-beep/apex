@@ -725,27 +725,7 @@
     color: var(--accent-dark);
     background: rgba(16, 185, 129, 0.1);
   }
-  .nav-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 19px;
-  }
-
-  /* ألوان رموز الشريط السفلي — متناسقة مع ألوان أقسام البرنامج */
-  nav .nav-item:nth-child(1) .nav-icon { color: #059669; } /* الرئيسية */
-  nav .nav-item:nth-child(2) .nav-icon { color: #2563eb; } /* المخزون */
-  nav .nav-item:nth-child(3) .nav-icon { color: #7c3aed; } /* إضافة */
-  nav .nav-item:nth-child(4) .nav-icon { color: #ea580c; } /* المبيعات */
-  nav .nav-item:nth-child(5) .nav-icon { color: #0891b2; } /* الفواتير */
-  nav .nav-item:nth-child(6) .nav-icon { color: #16a34a; } /* ربح خارجي */
-  nav .nav-item:nth-child(7) .nav-icon { color: #dc2626; } /* الديون */
-  nav .nav-item:nth-child(8) .nav-icon { color: #9333ea; } /* الأقساط */
-  nav .nav-item:nth-child(9) .nav-icon { color: #d97706; } /* المصروفات */
-
-  nav .nav-item.active .nav-icon {
-    filter: saturate(1.12) brightness(0.96);
-  }
+  .nav-icon { display: flex; align-items: center; justify-content: center; height: 19px; }
 
   .modal {
     position: fixed;
@@ -2204,6 +2184,7 @@ let invoices = [];
 let batches = [];
 let personalDebts = [];
 let installmentsAmount = 0;
+let banksAmount = 0;
 let cashOnHand = 0;
 let currentFundingSource = 'own';
 let currentCond = 'new';
@@ -2467,7 +2448,20 @@ function scheduleInstantLocalSave() {
   saveLocalBackupNow(true);
 }
 
+let syncStatusTimer = null;
 function updateSyncStatus(state) {
+  clearTimeout(syncStatusTimer);
+  const el = document.getElementById('syncStatus');
+  if (el) el.dataset.state = state;
+  if (state === 'syncing') {
+    syncStatusTimer = setTimeout(() => {
+      const cur = document.getElementById('syncStatus');
+      if (cur && cur.dataset.state === 'syncing') {
+        saveLocalBackupNow(true);
+        updateSyncStatus('local');
+      }
+    }, 12000);
+  }
   const el = document.getElementById('syncStatus');
   if (!el) return;
 
@@ -2501,6 +2495,7 @@ function buildLocalBackupData() {
     batches: Array.isArray(batches) ? batches : [],
     personalDebts: Array.isArray(personalDebts) ? personalDebts : [],
     installmentsAmount: Number(installmentsAmount || 0),
+    banksAmount: Number(banksAmount || 0),
     cashOnHand: Number(cashOnHand || 0)
   };
 }
@@ -2579,6 +2574,7 @@ function applyData(data, fallbackData = null) {
   batches = pick('batches').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
   personalDebts = pick('personalDebts').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
   installmentsAmount = Number(source.installmentsAmount ?? fallback.installmentsAmount ?? 0) || 0;
+  banksAmount = Number(source.banksAmount ?? fallback.banksAmount ?? 0) || 0;
   cashOnHand = Number(source.cashOnHand ?? fallback.cashOnHand ?? 0) || 0;
 
   recalculateAllSalesProfits();
@@ -2920,6 +2916,7 @@ function writeCurrentDataToCloud() {
     batches: Array.isArray(batches) ? batches.map(x => ({ ...x })) : [],
     personalDebts: Array.isArray(personalDebts) ? personalDebts.map(x => ({ ...x })) : [],
     installmentsAmount: Number(installmentsAmount || 0),
+    banksAmount: Number(banksAmount || 0),
     cashOnHand: Number(cashOnHand || 0)
   };
 
@@ -2942,7 +2939,7 @@ function writeCurrentDataToCloud() {
 
     updateSyncStatus('syncing');
 
-    return db.ref('stores/' + uid).set({
+    return Promise.race([db.ref('stores/' + uid).set({
       inventory: invObj,
       sales: salObj,
       expenses: expObj,
@@ -2951,8 +2948,9 @@ function writeCurrentDataToCloud() {
       batches: batObj,
       personalDebts: pdObj,
       installmentsAmount: snapshot.installmentsAmount,
+      banksAmount: snapshot.banksAmount,
       cashOnHand: snapshot.cashOnHand
-    }).then(() => {
+    }), new Promise((_, reject) => setTimeout(() => reject(new Error('cloud-timeout')), 10000))]).then(() => {
       /* لا نعلن السحابة مكتملة إذا كان هناك تعديل أحدث ينتظر الحفظ. */
       if (currentUser && currentUser.uid === uid && version === cloudWriteVersion) {
         saveLocalBackupNow(false);
@@ -3011,6 +3009,7 @@ function exportFullBackupJson() {
       batches,
       personalDebts,
       installmentsAmount: Number(installmentsAmount || 0),
+    banksAmount: Number(banksAmount || 0),
     cashOnHand: Number(cashOnHand || 0)
     }
   };
@@ -3046,6 +3045,7 @@ function importFullBackupJson(event) {
       batches = Array.isArray(d.batches) ? d.batches : [];
       personalDebts = Array.isArray(d.personalDebts) ? d.personalDebts : [];
       installmentsAmount = Number(d.installmentsAmount || 0) || 0;
+      banksAmount = Number(d.banksAmount || 0) || 0;
       cashOnHand = Number(d.cashOnHand || 0) || 0;
       renderAll();
       renderPersonalDebts();
@@ -3336,8 +3336,9 @@ function updateMarketTotal() {
   deviceCost += batches.reduce((sum,b) => sum + getBatchStats(b).remainingCost, 0);
   const personal = personalDebts.reduce((sum,d) => sum + Number(d.amount || 0), 0);
   const installments = Number(installmentsAmount || 0);
+  const banks = Number(banksAmount || 0);
   const cash = Number(cashOnHand || 0);
-  const marketOnly = deviceCost + personal + installments;
+  const marketOnly = deviceCost + personal + installments + banks;
   const grandTotal = cash + marketOnly;
 
   const el = document.getElementById('statMarketTotal');
@@ -3350,10 +3351,12 @@ function updateMarketTotal() {
   const wDev = document.getElementById('wealthDevicesVal');
   const wDebt = document.getElementById('wealthDebtsVal');
   const wInst = document.getElementById('wealthInstVal');
+  const wBanks = document.getElementById('wealthBanksVal');
   if (wCash) wCash.textContent = maskMoney(formatJod(cash) + ' JOD');
   if (wDev) wDev.textContent = maskMoney(formatJod(deviceCost) + ' JOD');
   if (wDebt) wDebt.textContent = maskMoney(formatJod(personal) + ' JOD');
   if (wInst) wInst.textContent = maskMoney(formatJod(installments) + ' JOD');
+  if (wBanks) wBanks.textContent = maskMoney(formatJod(banks) + ' JOD');
 }
 
 function switchTab(tab, isNewAdd = false) {
