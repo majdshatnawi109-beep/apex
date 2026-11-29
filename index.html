@@ -844,9 +844,27 @@
       <div style="font-size:10.5px; color:#94a3b8; font-weight:600;">إدارة الهواتف والفواتير</div>
     </div>
   </div>
-  <div class="sync-pill" id="syncStatus">
-    <span class="sync-dot"></span>
-    <span>جاري المزامنة...</span>
+  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+    <span class="sync-pill" id="ownerModeBadge" data-view-allowed="1" style="background:rgba(59,130,246,0.16); color:#93c5fd; border-color:rgba(59,130,246,0.35);">
+      <i data-lucide="eye" class="ico-sm"></i>
+      <span>استعراض فقط</span>
+    </span>
+    <button type="button" class="btn btn-xs" id="ownerUnlockBtn" data-view-allowed="1" onclick="openPinModal('unlock')" style="background:#10b981; color:#fff; border-radius:9px; padding:5px 9px;">
+      <i data-lucide="key-round" class="ico-sm"></i>
+      <span>PIN المالك</span>
+    </button>
+    <button type="button" class="btn btn-xs" id="ownerLockBtn" data-view-allowed="1" onclick="lockOwnerMode()" style="display:none; background:rgba(245,158,11,0.2); color:#fbbf24; border:1px solid rgba(245,158,11,0.4); border-radius:9px; padding:5px 9px;">
+      <i data-lucide="lock" class="ico-sm"></i>
+      <span>قفل</span>
+    </button>
+    <button type="button" class="btn btn-xs" id="changePinBtn" data-view-allowed="1" onclick="openPinModal('change')" style="display:none; background:rgba(255,255,255,0.12); color:#e2e8f0; border:1px solid rgba(255,255,255,0.2); border-radius:9px; padding:5px 8px;">
+      <i data-lucide="settings" class="ico-sm"></i>
+      <span>تغيير PIN</span>
+    </button>
+    <div class="sync-pill" id="syncStatus">
+      <span class="sync-dot"></span>
+      <span>جاري المزامنة...</span>
+    </div>
   </div>
 </header>
 
@@ -877,13 +895,33 @@
         </div>
       </div>
 
-      <div class="stat-card full" style="border:1.5px solid #a7f3d0; background:linear-gradient(135deg,#ecfdf5,#f0fdf4);">
-        <div class="stat-label" style="color:#065f46;">
-          <i data-lucide="landmark" class="ico" style="color:#059669;"></i>
-          <span>إجمالي المبالغ بالسوق</span>
+      <div class="stat-card full" style="border:1.5px solid #6ee7b7; background:linear-gradient(135deg,#ecfdf5 0%,#f0fdf4 60%,#e0f2fe 100%);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+          <div class="stat-label" style="color:#065f46; margin-bottom:0;">
+            <i data-lucide="landmark" class="ico" style="color:#059669;"></i>
+            <span>إجمالي أموالك الكامل (Total)</span>
+          </div>
+          <button type="button" class="btn btn-xs" style="background:#065f46; color:#fff; padding:5px 9px; border-radius:9px;" onclick="openCashModal()">
+            <i data-lucide="banknote" class="ico-sm"></i>
+            <span>تعديل الكاش</span>
+          </button>
         </div>
-        <div class="stat-val" id="statMarketTotal" style="color:#047857;">0 JOD</div>
-        <div class="stat-sub" id="statMarketBreakdown" style="color:#065f46;">الأجهزة + الذمم + الديون + الأقساط</div>
+        <div class="stat-val" id="statMarketTotal" style="color:#047857; font-size:26px;">0 JOD</div>
+        <div class="stat-sub" id="statMarketBreakdown" style="color:#065f46; font-size:11.5px;">كاش: 0 • السوق: 0 JOD</div>
+        <div id="statWealthDetailGrid" style="display:grid; grid-template-columns:repeat(2, 1fr); gap:6px; margin-top:10px; font-size:11.5px; font-weight:800; color:#0f172a;">
+          <div style="background:rgba(255,255,255,0.82); border:1px solid #a7f3d0; border-radius:10px; padding:6px 9px; display:flex; justify-content:space-between;">
+            <span>كاش معي:</span><span id="wealthCashVal" style="color:#047857;">0 JOD</span>
+          </div>
+          <div style="background:rgba(255,255,255,0.82); border:1px solid #a7f3d0; border-radius:10px; padding:6px 9px; display:flex; justify-content:space-between;">
+            <span>الأجهزة والذمم:</span><span id="wealthDevicesVal" style="color:#1e40af;">0 JOD</span>
+          </div>
+          <div style="background:rgba(255,255,255,0.82); border:1px solid #a7f3d0; border-radius:10px; padding:6px 9px; display:flex; justify-content:space-between;">
+            <span>الديون للناس:</span><span id="wealthDebtsVal" style="color:#b45309;">0 JOD</span>
+          </div>
+          <div style="background:rgba(255,255,255,0.82); border:1px solid #a7f3d0; border-radius:10px; padding:6px 9px; display:flex; justify-content:space-between;">
+            <span>متبقي الأقساط:</span><span id="wealthInstVal" style="color:#2563eb;">0 JOD</span>
+          </div>
+        </div>
       </div>
 
       <div class="stat-card clickable" onclick="openPdfReport()" title="اضغط لتجهيز كشف PDF">
@@ -1472,18 +1510,23 @@
   <!-- الديون الشخصية -->
   <div id="sec-personalDebts" class="section">
     <div class="inv-total-bar" style="background:linear-gradient(135deg,#78350f 0%,#b45309 100%);">
-      <span>الديون الشخصية</span>
+      <span style="display:inline-flex; align-items:center; gap:6px;"><i data-lucide="hand-coins" class="ico"></i><span>الديون الشخصية (مستقلة)</span></span>
       <span style="color:#fef3c7;font-size:15px;" id="personalDebtTotalBar">0 JOD</span>
     </div>
-    <div class="card">
-      <h3 class="section-title" style="margin-bottom:13px;"><i data-lucide="hand-coins" class="ico-lg" style="color:#d97706;"></i><span>إضافة دين</span></h3>
-      <input type="hidden" id="personalDebtId">
-      <div class="form-group"><label>اسم الشخص</label><input type="text" id="personalDebtName" placeholder="مثال: أحمد محمد"></div>
-      <div class="form-group"><label>المبلغ (JOD)</label><input type="number" id="personalDebtAmount" placeholder="0.00" step="0.5" min="0"></div>
-      <div class="form-group"><label>ملاحظات</label><textarea id="personalDebtNote" placeholder="ملاحظات اختيارية"></textarea></div>
-      <button class="btn btn-primary" onclick="savePersonalDebt()"><i data-lucide="save" class="ico"></i><span id="personalDebtModalTitle">حفظ الدين</span></button>
+
+    <div style="margin-bottom:14px;">
+      <button type="button" class="btn btn-primary" onclick="openPersonalDebtForm()">
+        <i data-lucide="plus-circle" class="ico"></i>
+        <span>إضافة دين جديد</span>
+      </button>
     </div>
-    <div class="section-head"><h4 class="section-title" style="font-size:15px;"><i data-lucide="list" class="ico"></i><span>سجل الديون</span></h4></div>
+
+    <div class="section-head">
+      <h4 class="section-title" style="font-size:15px;">
+        <i data-lucide="list" class="ico" style="color:#d97706;"></i>
+        <span>سجل الديون المسجلة</span>
+      </h4>
+    </div>
     <div id="personalDebtsList"></div>
   </div>
 
@@ -1729,6 +1772,75 @@
   </div>
 </div>
 
+<!-- نافذة إضافة / تعديل دين منفصلة -->
+<div id="personalDebtModal" class="modal" onclick="if(event.target === this) closePersonalDebtForm()">
+  <div class="modal-content" style="max-width:450px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1.5px solid var(--border); padding-bottom:11px; margin-bottom:13px;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <i data-lucide="hand-coins" class="ico-lg" style="color:#d97706;"></i>
+        <div>
+          <h3 style="margin:0; font-size:16px; font-weight:900;" id="personalDebtModalTitle">إضافة دين جديد</h3>
+          <div style="font-size:11.5px; color:var(--muted);">سجل مستقل للديون بالاسم والوقت والتاريخ</div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sm" style="background:#f1f5f9;" onclick="closePersonalDebtForm()">
+        <i data-lucide="x" class="ico-sm"></i>
+      </button>
+    </div>
+
+    <input type="hidden" id="personalDebtId">
+
+    <div class="form-group">
+      <label>اسم الشخص الذي أعطيته المصاري</label>
+      <input type="text" id="personalDebtName" placeholder="مثال: أحمد محمد">
+    </div>
+
+    <div class="form-group">
+      <label>المبلغ (JOD)</label>
+      <input type="number" id="personalDebtAmount" placeholder="0.00" step="0.5" min="0">
+    </div>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+      <div class="form-group">
+        <label>التاريخ</label>
+        <input type="date" id="personalDebtDate">
+      </div>
+      <div class="form-group">
+        <label>الوقت</label>
+        <input type="time" id="personalDebtTime">
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>ملاحظات (اختياري)</label>
+      <textarea id="personalDebtNote" placeholder="تفاصيل إضافية عن الدين..."></textarea>
+    </div>
+
+    <div style="display:flex; gap:10px; margin-top:14px;">
+      <button type="button" class="btn btn-primary" onclick="savePersonalDebt()">
+        <i data-lucide="check-circle-2" class="ico"></i>
+        <span>حفظ الدين فوراً</span>
+      </button>
+      <button type="button" class="btn" style="background:#e2e8f0; color:#0f172a; width:auto;" onclick="closePersonalDebtForm()">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<!-- نافذة تأكيد الحذف الشاملة لأي عملية في النظام -->
+<div id="universalConfirmDeleteModal" class="modal" onclick="if(event.target === this) closeUniversalDeleteConfirm()">
+  <div class="modal-content confirm-box">
+    <div style="width:48px; height:48px; border-radius:16px; background:#fee2e2; color:#dc2626; display:flex; align-items:center; justify-content:center; margin:0 auto 10px;">
+      <i data-lucide="trash-2" class="ico-lg"></i>
+    </div>
+    <h3 id="universalDeleteTitle" style="margin:0 0 8px; color:#991b1b; font-weight:900;">تأكيد الحذف</h3>
+    <p id="universalDeleteText" style="margin:0; font-size:13px; color:var(--text); line-height:1.65; font-weight:700;"></p>
+    <div class="confirm-actions">
+      <button type="button" class="btn btn-danger" onclick="executeUniversalDelete()">نعم، احذف</button>
+      <button type="button" class="btn" style="background:#e2e8f0; color:#0f172a;" onclick="closeUniversalDeleteConfirm()">إلغاء</button>
+    </div>
+  </div>
+</div>
+
 <!-- نافذة تأكيد حذف البيعة -->
 <div id="confirmDeleteSaleModal" class="modal" onclick="if(event.target === this) cancelDeleteSale()">
   <div class="modal-content confirm-box">
@@ -1894,6 +2006,79 @@
   </div>
 </div>
 
+<!-- نافذة تعديل الكاش الموجود معي -->
+<div id="cashOnHandModal" class="modal" onclick="if(event.target === this) closeCashModal()">
+  <div class="modal-content" style="max-width:420px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1.5px solid var(--border); padding-bottom:11px; margin-bottom:13px;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <i data-lucide="banknote" class="ico-lg" style="color:#059669;"></i>
+        <div>
+          <h3 style="margin:0; font-size:16px; font-weight:900;">الكاش النقدي المتوفر معي</h3>
+          <div style="font-size:11.5px; color:var(--muted);">يُضاف مباشرة إلى إجمالي أموالك الكامل (Total)</div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sm" style="background:#f1f5f9;" onclick="closeCashModal()">
+        <i data-lucide="x" class="ico-sm"></i>
+      </button>
+    </div>
+
+    <div class="form-group">
+      <label>المبلغ الكاش الموجود معك حالياً (JOD)</label>
+      <input type="number" id="cashOnHandInput" placeholder="0.00" step="0.5" min="0">
+    </div>
+
+    <div style="font-size:11.5px; color:var(--muted); font-weight:700; line-height:1.55; margin-bottom:12px;">
+      أدخل الكاش الفعلي الموجود في يدك أو حسابك البنكي ليتم جمعه مع المخزون والذمم والديون والأقساط.
+    </div>
+
+    <div style="display:flex; gap:10px;">
+      <button type="button" class="btn btn-primary" onclick="saveCashOnHand()">
+        <i data-lucide="check-circle-2" class="ico"></i>
+        <span>حفظ الكاش</span>
+      </button>
+      <button type="button" class="btn" style="background:#e2e8f0; color:#0f172a; width:auto;" onclick="closeCashModal()">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<!-- نافذة رمز PIN للمالك -->
+<div id="ownerPinModal" class="modal" data-view-allowed="1" onclick="if(event.target === this) closePinModal()">
+  <div class="modal-content" data-view-allowed="1" style="max-width:410px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1.5px solid var(--border); padding-bottom:11px; margin-bottom:13px;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <i data-lucide="key-round" class="ico-lg" style="color:#059669;"></i>
+        <div>
+          <h3 id="ownerPinModalTitle" style="margin:0; font-size:16px; font-weight:900;">تفعيل وضع المالك (PIN)</h3>
+          <div id="ownerPinModalDesc" style="font-size:11.5px; color:var(--muted);">أدخل رمز PIN السري لفتح التعديل والإضافة والحذف</div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sm" data-view-allowed="1" style="background:#f1f5f9;" onclick="closePinModal()">
+        <i data-lucide="x" class="ico-sm"></i>
+      </button>
+    </div>
+
+    <div class="form-group">
+      <label>رمز PIN</label>
+      <input type="password" id="ownerPinInput" inputmode="numeric" placeholder="••••" onkeydown="if(event.key==='Enter') verifyOwnerPin()">
+    </div>
+
+    <div class="form-group" id="newOwnerPinGroup" style="display:none;">
+      <label>رمز PIN الجديد</label>
+      <input type="password" id="newOwnerPinInput" inputmode="numeric" placeholder="أدخل الرمز الجديد" onkeydown="if(event.key==='Enter') verifyOwnerPin()">
+    </div>
+
+    <p id="ownerPinErr" style="color:var(--danger); font-size:12px; font-weight:800; margin:6px 0 10px;"></p>
+
+    <div style="display:flex; gap:10px;">
+      <button type="button" class="btn btn-primary" id="ownerPinSubmitBtn" data-view-allowed="1" onclick="verifyOwnerPin()">
+        <i data-lucide="check-circle-2" class="ico"></i>
+        <span>دخول كمالك</span>
+      </button>
+      <button type="button" class="btn" data-view-allowed="1" style="background:#e2e8f0; color:#0f172a; width:auto;" onclick="closePinModal()">إلغاء</button>
+    </div>
+  </div>
+</div>
+
 <nav>
   <button class="nav-item active" onclick="switchTab('home')" id="nav-home">
     <span class="nav-icon"><i data-lucide="layout-dashboard" class="ico"></i></span>
@@ -1995,6 +2180,7 @@ let invoices = [];
 let batches = [];
 let personalDebts = [];
 let installmentsAmount = 0;
+let cashOnHand = 0;
 let currentFundingSource = 'own';
 let currentCond = 'new';
 let currentFilter = 'all';
@@ -2005,6 +2191,211 @@ let imeiScanner = null;
 let pendingDeleteSaleId = null;
 let toastTimer = null;
 let hideFinancialAmounts = localStorage.getItem('apex_hide_amounts') === '1';
+
+/* --- نظام رمز PIN للمالك ووضع الاستعراض فقط --- */
+const OWNER_PIN_HASH_KEY = 'apex_owner_pin_hash_v1';
+const OWNER_UNLOCK_SESSION_KEY = 'apex_owner_unlocked_v1';
+const DEFAULT_OWNER_PIN = '2026';
+
+function simplePinHash(pinStr) {
+  const clean = String(pinStr || '').trim();
+  let h1 = 2166136261;
+  let h2 = 16777619;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619);
+    h2 ^= (ch + i * 31);
+    h2 = Math.imul(h2, 1597334677);
+  }
+  return (h1 >>> 0).toString(16) + '_' + (h2 >>> 0).toString(16);
+}
+
+function getStoredOwnerPinHash() {
+  try {
+    return localStorage.getItem(OWNER_PIN_HASH_KEY) || simplePinHash(DEFAULT_OWNER_PIN);
+  } catch (e) {
+    return simplePinHash(DEFAULT_OWNER_PIN);
+  }
+}
+
+let isOwnerUnlocked = (() => {
+  try {
+    return sessionStorage.getItem(OWNER_UNLOCK_SESSION_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+})();
+
+function isViewOnlyMode() {
+  return !isOwnerUnlocked;
+}
+
+function setOwnerUnlockedState(unlocked) {
+  isOwnerUnlocked = !!unlocked;
+  try {
+    if (isOwnerUnlocked) {
+      sessionStorage.setItem(OWNER_UNLOCK_SESSION_KEY, '1');
+    } else {
+      sessionStorage.removeItem(OWNER_UNLOCK_SESSION_KEY);
+    }
+  } catch (e) {}
+  applyOwnerModeUI();
+  renderAll();
+}
+
+function applyOwnerModeUI() {
+  const viewOnly = isViewOnlyMode();
+  const badge = document.getElementById('ownerModeBadge');
+  const unlockBtn = document.getElementById('ownerUnlockBtn');
+  const lockBtn = document.getElementById('ownerLockBtn');
+  const changePinBtn = document.getElementById('changePinBtn');
+
+  if (badge) {
+    badge.innerHTML = viewOnly
+      ? '<i data-lucide="eye" class="ico-sm"></i><span>استعراض فقط</span>'
+      : '<i data-lucide="shield-check" class="ico-sm"></i><span>وضع المالك</span>';
+    badge.style.background = viewOnly ? 'rgba(59, 130, 246, 0.16)' : 'rgba(16, 185, 129, 0.16)';
+    badge.style.color = viewOnly ? '#93c5fd' : '#34d399';
+    badge.style.borderColor = viewOnly ? 'rgba(59, 130, 246, 0.35)' : 'rgba(16, 185, 129, 0.35)';
+  }
+  if (unlockBtn) unlockBtn.style.display = viewOnly ? 'inline-flex' : 'none';
+  if (lockBtn) lockBtn.style.display = viewOnly ? 'none' : 'inline-flex';
+  if (changePinBtn) changePinBtn.style.display = viewOnly ? 'none' : 'inline-flex';
+
+  const mutatingSelectors = [
+    '#sec-add button',
+    '#sec-add input',
+    '#sec-add select',
+    '#sec-add textarea',
+    '#sec-sell button',
+    '#sec-sell input',
+    '#sec-sell select',
+    '#sec-invoices button',
+    '#sec-invoices input',
+    '#sec-invoices select',
+    '#sec-invoices textarea',
+    '#sec-extra button',
+    '#sec-extra input',
+    '#sec-extra textarea',
+    '#sec-personalDebts button',
+    '#sec-installments button',
+    '#sec-installments input',
+    '#sec-exp button',
+    '#sec-exp input',
+    '#cashOnHandModal button',
+    '#cashOnHandModal input',
+    '#editItemNoteModal button',
+    '#editItemNoteModal textarea',
+    '#editExtraModal button',
+    '#editExtraModal input',
+    '#editExtraModal textarea',
+    '#batchModal button',
+    '#batchModal input',
+    '#personalDebtModal button',
+    '#personalDebtModal input',
+    '#personalDebtModal textarea',
+    '#editExpenseModal button',
+    '#editExpenseModal input',
+    '#editSaleModal button',
+    '#editSaleModal input',
+    '#editSaleModal select',
+    '#debtsModal button',
+    '#sec-inv button',
+    '#sec-home button'
+  ];
+
+  document.querySelectorAll(mutatingSelectors.join(',')).forEach(el => {
+    if (el.closest('.no-print') || el.hasAttribute('data-view-allowed')) return;
+    if (viewOnly) {
+      el.dataset.prevDisabled = el.disabled ? '1' : '0';
+      el.disabled = true;
+      el.style.opacity = '0.45';
+      el.style.pointerEvents = 'none';
+    } else {
+      if (el.dataset.prevDisabled === '0') el.disabled = false;
+      el.style.opacity = '';
+      el.style.pointerEvents = '';
+    }
+  });
+
+  refreshIcons();
+}
+
+function openPinModal(mode = 'unlock') {
+  const modal = document.getElementById('ownerPinModal');
+  const titleEl = document.getElementById('ownerPinModalTitle');
+  const descEl = document.getElementById('ownerPinModalDesc');
+  const errEl = document.getElementById('ownerPinErr');
+  const pinInp = document.getElementById('ownerPinInput');
+  const newPinGroup = document.getElementById('newOwnerPinGroup');
+  const newPinInp = document.getElementById('newOwnerPinInput');
+  const submitBtn = document.getElementById('ownerPinSubmitBtn');
+
+  modal.dataset.mode = mode;
+  errEl.textContent = '';
+  pinInp.value = '';
+  if (newPinInp) newPinInp.value = '';
+
+  if (mode === 'change') {
+    titleEl.textContent = 'تغيير رمز PIN الخاص بالمالك';
+    descEl.textContent = 'أدخل رمز PIN الحالي ثم اكتب الرمز الجديد (4 أرقام أو أكثر).';
+    newPinGroup.style.display = 'block';
+    submitBtn.querySelector('span').textContent = 'حفظ الرمز الجديد';
+  } else {
+    titleEl.textContent = 'تفعيل وضع المالك (PIN)';
+    descEl.textContent = 'أدخل رمز PIN السري لفتح التعديل والإضافة والحذف على هذا الهاتف. (الرمز الافتراضي: 2026)';
+    newPinGroup.style.display = 'none';
+    submitBtn.querySelector('span').textContent = 'دخول كمالك';
+  }
+
+  modal.style.display = 'flex';
+  refreshIcons();
+  setTimeout(() => pinInp?.focus(), 60);
+}
+
+function closePinModal() {
+  document.getElementById('ownerPinModal').style.display = 'none';
+}
+
+function verifyOwnerPin() {
+  const modal = document.getElementById('ownerPinModal');
+  const mode = modal.dataset.mode || 'unlock';
+  const pinVal = (document.getElementById('ownerPinInput')?.value || '').trim();
+  const errEl = document.getElementById('ownerPinErr');
+
+  if (!pinVal) {
+    errEl.textContent = 'أدخل رمز PIN أولاً';
+    return;
+  }
+
+  if (simplePinHash(pinVal) !== getStoredOwnerPinHash()) {
+    errEl.textContent = 'رمز PIN غير صحيح';
+    return;
+  }
+
+  if (mode === 'change') {
+    const newPinVal = (document.getElementById('newOwnerPinInput')?.value || '').trim();
+    if (newPinVal.length < 4) {
+      errEl.textContent = 'الرمز الجديد يجب أن يكون 4 خانات على الأقل';
+      return;
+    }
+    localStorage.setItem(OWNER_PIN_HASH_KEY, simplePinHash(newPinVal));
+    closePinModal();
+    setOwnerUnlockedState(true);
+    showToast('تم تحديث رمز PIN الخاص بالمالك');
+  } else {
+    closePinModal();
+    setOwnerUnlockedState(true);
+    showToast('تم تفعيل وضع المالك للتعديل والإدخال');
+  }
+}
+
+function lockOwnerMode() {
+  setOwnerUnlockedState(false);
+  showToast('تمت العودة إلى وضع الاستعراض فقط');
+}
+
 
 /* --- حماية المزامنة + النسخة المحلية --- */
 let isCloudReady = false;
@@ -2052,7 +2443,8 @@ function buildLocalBackupData() {
     invoices: Array.isArray(invoices) ? invoices : [],
     batches: Array.isArray(batches) ? batches : [],
     personalDebts: Array.isArray(personalDebts) ? personalDebts : [],
-    installmentsAmount: Number(installmentsAmount || 0)
+    installmentsAmount: Number(installmentsAmount || 0),
+    cashOnHand: Number(cashOnHand || 0)
   };
 }
 
@@ -2130,6 +2522,7 @@ function applyData(data, fallbackData = null) {
   batches = pick('batches').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
   personalDebts = pick('personalDebts').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
   installmentsAmount = Number(source.installmentsAmount ?? fallback.installmentsAmount ?? 0) || 0;
+  cashOnHand = Number(source.cashOnHand ?? fallback.cashOnHand ?? 0) || 0;
 
   recalculateAllSalesProfits();
   renderAll();
@@ -2301,10 +2694,13 @@ auth.onAuthStateChanged(user => {
 function doLogin() {
   const email = document.getElementById('loginEmail').value.trim();
   const pass = document.getElementById('loginPass').value;
-  document.getElementById('loginBtn').innerText = "جاري الدخول...";
+  const loginBtn = document.getElementById('loginBtn');
+  loginBtn.innerHTML = `<i data-lucide="loader-2" class="ico"></i><span>جاري الدخول...</span>`;
+  refreshIcons();
   auth.signInWithEmailAndPassword(email, pass).catch(() => {
     document.getElementById('authErr').innerText = "خطأ في البريد أو كلمة السر";
-    document.getElementById('loginBtn').innerText = "تسجيل الدخول";
+    loginBtn.innerHTML = `<i data-lucide="log-in" class="ico"></i><span>تسجيل الدخول</span>`;
+    refreshIcons();
   });
 }
 
@@ -2392,9 +2788,18 @@ function listenData() {
     /* تجاهل أي حدث متأخر إذا تغيّر المستخدم. */
     if (!currentUser || currentUser.uid !== uid) return;
     isFirebaseConnected = snap.val() === true;
-    if (!isFirebaseConnected) updateSyncStatus('local');
-    else if (!isCloudReady) updateSyncStatus('syncing');
-    else updateSyncStatus('cloud');
+    if (!isFirebaseConnected) {
+      updateSyncStatus('local');
+    } else if (!isCloudReady) {
+      updateSyncStatus('syncing');
+    } else {
+      const lb = getLocalBackup();
+      if (lb?.dirty && hasAnyData(lb.data)) {
+        writeCurrentDataToCloud();
+      } else {
+        updateSyncStatus('cloud');
+      }
+    }
   };
   connectedRef.on('value', activeConnectedHandler);
 
@@ -2407,33 +2812,28 @@ function listenData() {
     const cloudHasData = hasAnyData(data);
     const localHasData = hasAnyData(localData);
 
-    /*
-     * إذا كانت هناك تعديلات محلية غير مرفوعة بعد (dirty)، فهي أحدث تغيير
-     * صادر من هذا الجهاز. نحافظ عليها ولا نسمح لقراءة Firebase القديمة
-     * باستبدالها، ثم نرفعها بعد اكتمال أول قراءة آمنة.
-     */
-    if (localBackup?.dirty) {
-      /* حتى لو أصبحت القوائم كلها فارغة بسبب حذف مقصود، تبقى النسخة المحلية هي الحقيقة المؤقتة. */
-      applyData(localData || {});
-      isCloudReady = true;
-      lastCloudSnapshotHadData = cloudHasData;
-      updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
-      if (isFirebaseConnected) writeCurrentDataToCloud();
-      return;
-    }
-
-    /* Anti-Wipe: Firebase فارغ + نسخة محلية موجودة => المحلية تنتصر. */
+    /* Anti-Wipe: إذا كانت السحابة فارغة تماماً وتوجد نسخة محلية عليها بيانات، نحفظها في السحابة بأمان. */
     if (!cloudHasData && localHasData) {
       applyData(data, localData);
       isCloudReady = true;
       lastCloudSnapshotHadData = false;
       saveLocalBackup(true);
       updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
-      if (isFirebaseConnected) writeCurrentDataToCloud();
+      writeCurrentDataToCloud();
       return;
     }
 
-    /* الحالة الطبيعية: بيانات Firebase هي المصدر الأساسي. */
+    /* إذا كانت هناك تعديلات محلية غير مرفوعة (dirty: true) وتوجد بيانات محلية، ندمج/نحتفظ بالتعديلات غير المرفوعة ونرفعها للسحابة. */
+    if (localBackup?.dirty && localHasData) {
+      applyData(data, localData);
+      isCloudReady = true;
+      lastCloudSnapshotHadData = cloudHasData;
+      updateSyncStatus('syncing');
+      writeCurrentDataToCloud();
+      return;
+    }
+
+    /* الحالة الطبيعية: بيانات Firebase هي المصدر الأساسي ولا نكتب فوقها تلقائياً عند الفتح. */
     applyData(data, null);
     isCloudReady = true;
     lastCloudSnapshotHadData = cloudHasData;
@@ -2444,7 +2844,11 @@ function listenData() {
 }
 
 function writeCurrentDataToCloud() {
-  if (!currentUser || !isCloudReady || !isFirebaseConnected) return Promise.resolve(false);
+  if (isViewOnlyMode()) {
+    showToast('وضع الاستعراض فقط: لا يمكن تعديل أو حفظ البيانات');
+    return Promise.resolve(false);
+  }
+  if (!currentUser || !isCloudReady) return Promise.resolve(false);
 
   const uid = currentUser.uid;
   const invObj = {};
@@ -2471,7 +2875,8 @@ function writeCurrentDataToCloud() {
     invoices: invcObj,
     batches: batObj,
     personalDebts: pdObj,
-    installmentsAmount: Number(installmentsAmount || 0)
+    installmentsAmount: Number(installmentsAmount || 0),
+    cashOnHand: Number(cashOnHand || 0)
   }).then(() => {
     /* نجاح الكتابة = النسخة المحلية أصبحت متزامنة. */
     if (currentUser && currentUser.uid === uid) {
@@ -2489,6 +2894,11 @@ function writeCurrentDataToCloud() {
 }
 
 function syncToCloud() {
+  if (isViewOnlyMode()) {
+    renderAll();
+    showToast('وضع الاستعراض فقط: التعديلات غير مسموحة');
+    return;
+  }
   recalculateAllSalesProfits();
   renderAll();
 
@@ -2521,7 +2931,8 @@ function exportFullBackupJson() {
       invoices,
       batches,
       personalDebts,
-      installmentsAmount: Number(installmentsAmount || 0)
+      installmentsAmount: Number(installmentsAmount || 0),
+    cashOnHand: Number(cashOnHand || 0)
     }
   };
   const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: "application/json;charset=utf-8" });
@@ -2555,6 +2966,7 @@ function importFullBackupJson(event) {
       batches = Array.isArray(d.batches) ? d.batches : [];
       personalDebts = Array.isArray(d.personalDebts) ? d.personalDebts : [];
       installmentsAmount = Number(d.installmentsAmount || 0) || 0;
+      cashOnHand = Number(d.cashOnHand || 0) || 0;
       renderAll();
       renderPersonalDebts();
       renderInstallments();
@@ -2588,54 +3000,202 @@ function updateBackButton() {
 }
 
 
-function renderPersonalDebts() {
-  const el = document.getElementById('personalDebtsList');
-  if (!el) return;
-  if (!personalDebts.length) {
-    el.innerHTML = '<div class="empty-state">لا توجد ديون مسجلة حالياً</div>';
-    return;
-  }
-  const total = personalDebts.reduce((sum,d)=>sum+Number(d.amount||0),0);
-  const totalBar = document.getElementById('personalDebtTotalBar');
-  if (totalBar) totalBar.textContent = `${formatJod(total)} JOD`;
-  el.innerHTML = `<div class="stat-card full" style="margin-bottom:12px;"><div class="stat-label">إجمالي الديون عليك/لك</div><div class="stat-value">${formatJod(total)} JOD</div></div>` + personalDebts.map(d => `
-    <div class="card" style="margin-bottom:10px;border-right:4px solid #f59e0b;">
-      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
-        <div style="min-width:0;"><div style="font-size:15px;font-weight:900;">${escapeHtml(d.name || 'بدون اسم')}</div><div style="font-size:20px;font-weight:900;color:#b45309;margin-top:5px;">${formatJod(d.amount)} JOD</div>${d.note ? `<div style="font-size:12px;color:var(--muted);margin-top:6px;">${escapeHtml(d.note)}</div>` : ''}</div>
-        <div style="display:flex;gap:6px;"><button class="btn btn-sm" onclick="editPersonalDebt('${d.id}')">تعديل</button><button class="btn btn-sm btn-danger" onclick="deletePersonalDebt('${d.id}')">حذف</button></div>
-      </div>
-    </div>`).join('');
+let pendingUniversalDeleteCallback = null;
+
+function requestDeleteConfirmation(title, message, onConfirm) {
+  pendingUniversalDeleteCallback = typeof onConfirm === 'function' ? onConfirm : null;
+  document.getElementById('universalDeleteTitle').textContent = title || 'تأكيد الحذف';
+  document.getElementById('universalDeleteText').textContent = message || 'هل أنت متأكد من إتمام عملية الحذف؟';
+  document.getElementById('universalConfirmDeleteModal').style.display = 'flex';
   refreshIcons();
 }
 
+function closeUniversalDeleteConfirm() {
+  pendingUniversalDeleteCallback = null;
+  document.getElementById('universalConfirmDeleteModal').style.display = 'none';
+}
+
+function executeUniversalDelete() {
+  const cb = pendingUniversalDeleteCallback;
+  closeUniversalDeleteConfirm();
+  if (cb) cb();
+}
+
+function getCurrentLocalDateAndTime() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const hh = String(now.getHours()).padStart(2, '0');
+  const min = String(now.getMinutes()).padStart(2, '0');
+  return { date: `${yyyy}-${mm}-${dd}`, time: `${hh}:${min}` };
+}
+
+function formatArabicTime12(time24) {
+  if (!time24 || !time24.includes(':')) return '';
+  const [hStr, mStr] = time24.split(':');
+  let h = parseInt(hStr, 10);
+  if (isNaN(h)) return time24;
+  const suffix = h >= 12 ? 'م' : 'ص';
+  h = h % 12 || 12;
+  return `${h}:${mStr} ${suffix}`;
+}
+
+function renderPersonalDebts() {
+  const el = document.getElementById('personalDebtsList');
+  if (!el) return;
+  const total = formatJod(personalDebts.reduce((sum, d) => sum + Number(d.amount || 0), 0));
+  const totalBar = document.getElementById('personalDebtTotalBar');
+  if (totalBar) totalBar.textContent = `${total} JOD`;
+
+  if (!personalDebts.length) {
+    el.innerHTML = '<p style="text-align:center; color:var(--muted); padding:20px; font-weight:700;">لا توجد ديون مسجلة حالياً</p>';
+    return;
+  }
+
+  el.innerHTML = personalDebts.map(d => {
+    const datePart = d.date ? escapeHtml(d.date) : (d.updatedAt ? escapeHtml(String(d.updatedAt).slice(0, 10)) : '-');
+    const timePart = d.time ? formatArabicTime12(d.time) : '';
+    return `
+      <div class="item-card" style="border-right:4px solid #f59e0b;">
+        <div style="display:flex; justify-content:space-between; gap:10px; align-items:flex-start;">
+          <div style="min-width:0; flex:1;">
+            <div style="font-size:15.5px; font-weight:900; color:#0f172a;">${escapeHtml(d.name || 'بدون اسم')}</div>
+            <div style="font-size:18px; font-weight:900; color:#b45309; margin-top:4px;">${formatJod(d.amount)} JOD</div>
+            <div style="font-size:11.5px; color:var(--muted); font-weight:700; margin-top:5px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <span>التاريخ: <b>${datePart}</b></span>
+              ${timePart ? `<span>• الوقت: <b>${escapeHtml(timePart)}</b></span>` : ''}
+            </div>
+            ${d.note ? `<div class="note-box" style="margin-top:7px;">${escapeHtml(d.note)}</div>` : ''}
+          </div>
+          <div style="display:flex; gap:5px; flex-shrink:0;">
+            <button type="button" class="btn btn-sm" style="background:#dbeafe; color:#1e40af;" onclick="editPersonalDebt('${d.id}')">
+              <i data-lucide="pencil" class="ico-sm"></i>
+              <span>تعديل</span>
+            </button>
+            <button type="button" class="btn btn-sm" style="background:#fee2e2; color:#991b1b;" onclick="deletePersonalDebt('${d.id}')" title="حذف">
+              <i data-lucide="trash-2" class="ico-sm"></i>
+            </button>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
 function openPersonalDebtForm() {
-  document.getElementById('personalDebtId').value='';
-  document.getElementById('personalDebtName').value='';
-  document.getElementById('personalDebtAmount').value='';
-  document.getElementById('personalDebtNote').value='';
-  document.getElementById('personalDebtModalTitle').textContent='إضافة دين';
-  document.getElementById('personalDebtModal').style.display='flex';
+  const { date, time } = getCurrentLocalDateAndTime();
+  document.getElementById('personalDebtId').value = '';
+  document.getElementById('personalDebtName').value = '';
+  document.getElementById('personalDebtAmount').value = '';
+  document.getElementById('personalDebtDate').value = date;
+  document.getElementById('personalDebtTime').value = time;
+  document.getElementById('personalDebtNote').value = '';
+  document.getElementById('personalDebtModalTitle').textContent = 'إضافة دين جديد';
+  document.getElementById('personalDebtModal').style.display = 'flex';
+  refreshIcons();
+  setTimeout(() => document.getElementById('personalDebtName')?.focus(), 60);
 }
-function closePersonalDebtForm() { document.getElementById('personalDebtModal').style.display='none'; }
+
+function closePersonalDebtForm() {
+  document.getElementById('personalDebtModal').style.display = 'none';
+}
+
 function savePersonalDebt() {
-  const name=document.getElementById('personalDebtName').value.trim();
-  const amount=Number(document.getElementById('personalDebtAmount').value);
-  const note=document.getElementById('personalDebtNote').value.trim();
-  const id=document.getElementById('personalDebtId').value;
-  if(!name) return showToast('اكتب اسم الشخص');
-  if(!Number.isFinite(amount) || amount<0) return showToast('أدخل مبلغاً صحيحاً');
-  const obj={id:id||('pd_'+Date.now()),name,amount,note,updatedAt:new Date().toISOString()};
-  if(id){ const i=personalDebts.findIndex(d=>d.id===id); if(i>=0) personalDebts[i]=obj; } else personalDebts.unshift(obj);
-  closePersonalDebtForm(); renderPersonalDebts(); syncToCloud(); showToast('تم حفظ الدين');
+  const name = document.getElementById('personalDebtName').value.trim();
+  const amount = formatJod(parseFloat(document.getElementById('personalDebtAmount').value));
+  const { date: nowDate, time: nowTime } = getCurrentLocalDateAndTime();
+  const date = document.getElementById('personalDebtDate').value || nowDate;
+  const time = document.getElementById('personalDebtTime').value || nowTime;
+  const note = document.getElementById('personalDebtNote').value.trim();
+  const id = document.getElementById('personalDebtId').value;
+
+  if (!name) return showToast('اكتب اسم الشخص أولاً');
+  if (!Number.isFinite(amount) || amount <= 0) return showToast('أدخل مبلغاً صحيحاً');
+
+  const maxOrder = personalDebts.length > 0 ? Math.max(...personalDebts.map(getItemSortKey)) : Date.now();
+  const obj = {
+    id: id || ('pd_' + Date.now()),
+    sortOrder: id ? (personalDebts.find(d => d.id === id)?.sortOrder || maxOrder + 1000) : (maxOrder + 1000),
+    name,
+    amount,
+    date,
+    time,
+    note,
+    updatedAt: new Date().toISOString()
+  };
+
+  if (id) {
+    const i = personalDebts.findIndex(d => d.id === id);
+    if (i >= 0) personalDebts[i] = obj;
+  } else {
+    personalDebts.unshift(obj);
+  }
+
+  closePersonalDebtForm();
+  saveLocalBackup(true);
+  renderPersonalDebts();
+  updateMarketTotal();
+
+  // حفظ فوري وسريع مباشرة على مسار الديون في السحابة + تحديث النسخة الكاملة
+  if (currentUser && isCloudReady) {
+    const pdObj = {};
+    personalDebts.forEach(d => pdObj[d.id] = d);
+    db.ref('stores/' + currentUser.uid + '/personalDebts').set(pdObj)
+      .then(() => {
+        saveLocalBackup(false);
+        updateSyncStatus('cloud');
+      })
+      .catch(() => {
+        saveLocalBackup(true);
+        updateSyncStatus('local');
+      });
+  } else {
+    syncToCloud();
+  }
+
+  refreshIcons();
+  showToast(id ? 'تم تعديل الدين وحفظه فوراً' : 'تم حفظ الدين فوراً');
 }
+
 function editPersonalDebt(id) {
-  const d=personalDebts.find(x=>x.id===id); if(!d) return;
-  document.getElementById('personalDebtId').value=d.id; document.getElementById('personalDebtName').value=d.name||''; document.getElementById('personalDebtAmount').value=d.amount??''; document.getElementById('personalDebtNote').value=d.note||''; document.getElementById('personalDebtModalTitle').textContent='تعديل الدين'; document.getElementById('personalDebtModal').style.display='flex';
+  const d = personalDebts.find(x => x.id === id);
+  if (!d) return;
+  const { date, time } = getCurrentLocalDateAndTime();
+  document.getElementById('personalDebtId').value = d.id;
+  document.getElementById('personalDebtName').value = d.name || '';
+  document.getElementById('personalDebtAmount').value = formatJod(d.amount ?? 0);
+  document.getElementById('personalDebtDate').value = d.date || (d.updatedAt ? String(d.updatedAt).slice(0, 10) : date);
+  document.getElementById('personalDebtTime').value = d.time || time;
+  document.getElementById('personalDebtNote').value = d.note || '';
+  document.getElementById('personalDebtModalTitle').textContent = 'تعديل الدين';
+  document.getElementById('personalDebtModal').style.display = 'flex';
+  refreshIcons();
 }
+
 function deletePersonalDebt(id) {
-  const d=personalDebts.find(x=>x.id===id); if(!d) return;
-  if(!confirm('حذف هذا الدين من القائمة؟')) return;
-  personalDebts=personalDebts.filter(x=>x.id!==id); renderPersonalDebts(); syncToCloud(); showToast('تم حذف الدين');
+  const d = personalDebts.find(x => x.id === id);
+  if (!d) return;
+  requestDeleteConfirmation(
+    'تأكيد حذف الدين',
+    `هل أنت متأكد من حذف دين (${d.name || 'بدون اسم'}) بقيمة ${formatJod(d.amount)} JOD؟`,
+    () => {
+      personalDebts = personalDebts.filter(x => x.id !== id);
+      saveLocalBackup(true);
+      renderPersonalDebts();
+      updateMarketTotal();
+      if (currentUser && isCloudReady) {
+        const pdObj = {};
+        personalDebts.forEach(item => pdObj[item.id] = item);
+        db.ref('stores/' + currentUser.uid + '/personalDebts').set(pdObj)
+          .then(() => { saveLocalBackup(false); updateSyncStatus('cloud'); })
+          .catch(() => { saveLocalBackup(true); updateSyncStatus('local'); });
+      } else {
+        syncToCloud();
+      }
+      refreshIcons();
+      showToast('تم حذف الدين');
+    }
+  );
 }
 
 function renderInstallments() {
@@ -2657,6 +3217,28 @@ function saveInstallmentsAmount() {
   showToast('تم حفظ مبلغ الأقساط');
 }
 
+function openCashModal() {
+  const inp = document.getElementById('cashOnHandInput');
+  if (inp) inp.value = Number(cashOnHand || 0) || '';
+  document.getElementById('cashOnHandModal').style.display = 'flex';
+  refreshIcons();
+  setTimeout(() => inp?.focus(), 60);
+}
+
+function closeCashModal() {
+  document.getElementById('cashOnHandModal').style.display = 'none';
+}
+
+function saveCashOnHand() {
+  const val = Number(document.getElementById('cashOnHandInput')?.value || 0);
+  if (!Number.isFinite(val) || val < 0) return showToast('أدخل مبلغ كاش صحيح');
+  cashOnHand = formatJod(val);
+  closeCashModal();
+  updateMarketTotal();
+  syncToCloud();
+  showToast('تم حفظ مبلغ الكاش وتحديث الإجمالي');
+}
+
 function updateMarketTotal() {
   let deviceCost = 0;
   inventory.forEach(i => { if (!isConsignmentItem(i)) deviceCost += Number(i.buyPrice || 0); });
@@ -2668,11 +3250,24 @@ function updateMarketTotal() {
   deviceCost += batches.reduce((sum,b) => sum + getBatchStats(b).remainingCost, 0);
   const personal = personalDebts.reduce((sum,d) => sum + Number(d.amount || 0), 0);
   const installments = Number(installmentsAmount || 0);
-  const total = deviceCost + personal + installments;
+  const cash = Number(cashOnHand || 0);
+  const marketOnly = deviceCost + personal + installments;
+  const grandTotal = cash + marketOnly;
+
   const el = document.getElementById('statMarketTotal');
-  if (el) el.innerText = maskMoney(formatJod(total) + ' JOD');
+  if (el) el.innerText = maskMoney(formatJod(grandTotal) + ' JOD');
+
   const br = document.getElementById('statMarketBreakdown');
-  if (br) br.textContent = `تكلفة الأجهزة والذمم: ${formatJod(deviceCost)} • ديون: ${formatJod(personal)} • أقساط: ${formatJod(installments)} JOD`;
+  if (br) br.textContent = `كاش: ${maskMoney(formatJod(cash) + ' JOD')} + بالسوق: ${maskMoney(formatJod(marketOnly) + ' JOD')}`;
+
+  const wCash = document.getElementById('wealthCashVal');
+  const wDev = document.getElementById('wealthDevicesVal');
+  const wDebt = document.getElementById('wealthDebtsVal');
+  const wInst = document.getElementById('wealthInstVal');
+  if (wCash) wCash.textContent = maskMoney(formatJod(cash) + ' JOD');
+  if (wDev) wDev.textContent = maskMoney(formatJod(deviceCost) + ' JOD');
+  if (wDebt) wDebt.textContent = maskMoney(formatJod(personal) + ' JOD');
+  if (wInst) wInst.textContent = maskMoney(formatJod(installments) + ' JOD');
 }
 
 function switchTab(tab, isNewAdd = false) {
@@ -2701,12 +3296,15 @@ function goBack() {
   if (document.getElementById('invoicePreviewModal').style.display === 'flex') return closeInvoicePreview();
   if (document.getElementById('editExtraModal').style.display === 'flex') return closeEditExtraModal();
   if (document.getElementById('batchModal').style.display === 'flex') return closeBatchModal();
+  if (document.getElementById('universalConfirmDeleteModal')?.style.display === 'flex') return closeUniversalDeleteConfirm();
   if (document.getElementById('confirmDeleteSaleModal').style.display === 'flex') return cancelDeleteSale();
   if (document.getElementById('editExpenseModal').style.display === 'flex') return closeEditExpenseModal();
   if (document.getElementById('editSaleModal').style.display === 'flex') return closeEditSaleModal();
   if (document.getElementById('pdfModal').style.display === 'flex') return closePdf();
   if (document.getElementById('debtsModal').style.display === 'flex') return closeDebtsModal();
   if (document.getElementById('personalDebtModal')?.style.display === 'flex') return closePersonalDebtForm();
+  if (document.getElementById('cashOnHandModal')?.style.display === 'flex') return closeCashModal();
+  if (document.getElementById('ownerPinModal')?.style.display === 'flex') return closePinModal();
 
   if (tabHistory.length > 1) {
     tabHistory.pop();
@@ -2759,9 +3357,18 @@ function clearItemNoteFromModal() {
 function deleteItemNote(itemId) {
   const idx = inventory.findIndex(x => x.id === itemId);
   if (idx === -1) return;
-  inventory[idx] = { ...inventory[idx], note: '' };
-  syncToCloud();
-  showToast("تم حذف ملاحظة المنتج");
+  const item = inventory[idx];
+  requestDeleteConfirmation(
+    'تأكيد حذف الملاحظة',
+    `هل أنت متأكد من حذف ملاحظة الجهاز (${item.model || 'جهاز'})؟`,
+    () => {
+      const curIdx = inventory.findIndex(x => x.id === itemId);
+      if (curIdx === -1) return;
+      inventory[curIdx] = { ...inventory[curIdx], note: '' };
+      syncToCloud();
+      showToast("تم حذف ملاحظة المنتج");
+    }
+  );
 }
 
 /* --- تقرير مصادر صافي الأرباح وطباعته PDF --- */
@@ -3080,9 +3687,17 @@ function editInvoice(invoiceId) {
 }
 
 function deleteInvoice(invoiceId) {
-  invoices = invoices.filter(x => x.id !== invoiceId);
-  syncToCloud();
-  showToast("تم حذف الفاتورة");
+  const iv = invoices.find(x => x.id === invoiceId);
+  if (!iv) return;
+  requestDeleteConfirmation(
+    'تأكيد حذف الفاتورة',
+    `هل أنت متأكد من حذف الفاتورة رقم (#${iv.invNumber || ''}) الخاصة بـ (${iv.partyName || ''})؟`,
+    () => {
+      invoices = invoices.filter(x => x.id !== invoiceId);
+      syncToCloud();
+      showToast("تم حذف الفاتورة");
+    }
+  );
 }
 
 function openInvoicePreview(invoiceId) {
@@ -3303,9 +3918,17 @@ function saveExtraIncomeEdit() {
 }
 
 function deleteExtraIncome(extraId) {
-  extraIncomes = extraIncomes.filter(x => x.id !== extraId);
-  syncToCloud();
-  showToast("تم حذف الربح الخارجي");
+  const ex = extraIncomes.find(x => x.id === extraId);
+  if (!ex) return;
+  requestDeleteConfirmation(
+    'تأكيد حذف الربح الخارجي',
+    `هل أنت متأكد من حذف الربح الخارجي (${ex.note || 'ربح خارجي'}) بقيمة ${formatJod(ex.amount || 0)} JOD؟`,
+    () => {
+      extraIncomes = extraIncomes.filter(x => x.id !== extraId);
+      syncToCloud();
+      showToast("تم حذف الربح الخارجي");
+    }
+  );
 }
 
 function renderExtraIncomes() {
@@ -3412,10 +4035,16 @@ function createAccessoryBatch() {
 function deleteAccessoryBatch(batchId) {
   const batch = batches.find(b => b.id === batchId);
   if (!batch) return;
-  batches = batches.filter(b => b.id !== batchId);
-  inventory = inventory.filter(i => i.batchId !== batchId);
-  syncToCloud();
-  showToast("تم حذف الدفعة");
+  requestDeleteConfirmation(
+    'تأكيد حذف دفعة الإكسسوارات',
+    `هل أنت متأكد من حذف دفعة (${batch.title}) وجميع قطعها المتبقية في المخزون؟`,
+    () => {
+      batches = batches.filter(b => b.id !== batchId);
+      inventory = inventory.filter(i => i.batchId !== batchId);
+      syncToCloud();
+      showToast("تم حذف الدفعة");
+    }
+  );
 }
 
 function getBatchStats(batch) {
@@ -3718,9 +4347,17 @@ function resetForm() {
 }
 
 function deleteItem(id) {
-  inventory = inventory.filter(x => x.id !== id);
-  syncToCloud();
-  showToast("تم حذف الجهاز من المخزون");
+  const item = inventory.find(x => x.id === id);
+  if (!item) return;
+  requestDeleteConfirmation(
+    'تأكيد حذف الجهاز',
+    `هل أنت متأكد من حذف (${item.model || 'الجهاز'} - ${item.storage || ''}) من المخزون نهائياً؟`,
+    () => {
+      inventory = inventory.filter(x => x.id !== id);
+      syncToCloud();
+      showToast("تم حذف الجهاز من المخزون");
+    }
+  );
 }
 
 function setFilter(f) {
@@ -3995,12 +4632,14 @@ function completeSale() {
     sales.unshift(sale);
   }
 
+  const newSaleObj = sales[0];
   let createdInvoiceId = null;
   if (createInv && invoiceAmount > 0) {
     const maxInvOrder = invoices.length > 0 ? Math.max(...invoices.map(getItemSortKey)) : Date.now();
     createdInvoiceId = 'inv_' + Date.now();
     invoices.unshift({
       id: createdInvoiceId,
+      linkedSaleId: newSaleObj.id,
       sortOrder: maxInvOrder + 1000,
       invType: 'sale',
       invNumber: generateNextInvoiceNumber(),
@@ -4016,6 +4655,7 @@ function completeSale() {
       payStatus: payType === 'cash' ? 'مدفوعة بالكامل' : 'دفعة أولى / ذمم',
       notes: `كفالة الجهاز: ${warranty}`
     });
+    newSaleObj.linkedInvoiceId = createdInvoiceId;
   }
 
   inventory = inventory.filter(x => x.id !== itemId);
@@ -4134,6 +4774,17 @@ function saveSaleEdit() {
     };
   }
 
+  const updatedSale = sales[idx];
+  const linkedInv = invoices.find(iv => iv.id === updatedSale.linkedInvoiceId || iv.linkedSaleId === updatedSale.id);
+  if (linkedInv) {
+    const updatedAmt = formatJod(updatedSale.payType === 'cash' ? (updatedSale.sellPrice || 0) : (updatedSale.sellPrice || updatedSale.paid || 0));
+    linkedInv.partyName = newCustName;
+    linkedInv.date = newDate;
+    linkedInv.unitPrice = updatedAmt;
+    linkedInv.totalAmount = formatJod(Math.max(0, updatedAmt - Number(linkedInv.discount || 0)));
+    linkedInv.payStatus = updatedSale.payType === 'cash' ? 'مدفوعة بالكامل' : 'دفعة أولى / ذمم';
+  }
+
   syncToCloud();
   closeEditSaleModal();
   showToast("تم حفظ التعديلات");
@@ -4208,9 +4859,10 @@ function confirmDeleteSaleYes() {
     sortOrder: maxOrder + 1000
   });
 
+  invoices = invoices.filter(iv => iv.id !== s.linkedInvoiceId && iv.linkedSaleId !== saleId);
   sales = sales.filter(x => x.id !== saleId);
   syncToCloud();
-  showToast("تم حذف البيعة وإرجاع الجهاز");
+  showToast("تم حذف البيعة والفاتورة المرتبطة وإرجاع الجهاز");
 }
 
 function payDebt(saleId) {
@@ -4287,11 +4939,19 @@ function editSinglePayment(saleId, payIndex) {
 function deleteSinglePayment(saleId, payIndex) {
   const s = sales.find(x => x.id === saleId);
   if (!s || !Array.isArray(s.payments) || !s.payments[payIndex]) return;
-
-  s.payments.splice(payIndex, 1);
-  syncDebtTotalsFromPayments(s);
-  syncToCloud();
-  showToast("تم حذف الدفعة وتحديث الحسابات");
+  const p = s.payments[payIndex];
+  requestDeleteConfirmation(
+    'تأكيد حذف الدفعة',
+    `هل أنت متأكد من حذف الدفعة رقم #${payIndex + 1} بقيمة ${formatJod(p.amount || 0)} JOD بتاريخ (${p.date || '-'})؟`,
+    () => {
+      const curSale = sales.find(x => x.id === saleId);
+      if (!curSale || !Array.isArray(curSale.payments) || !curSale.payments[payIndex]) return;
+      curSale.payments.splice(payIndex, 1);
+      syncDebtTotalsFromPayments(curSale);
+      syncToCloud();
+      showToast("تم حذف الدفعة وتحديث الحسابات");
+    }
+  );
 }
 
 function settleDebtFinal(saleId) {
@@ -4366,9 +5026,17 @@ function saveExpenseEdit() {
 }
 
 function deleteExpense(expId) {
-  expenses = expenses.filter(x => x.id !== expId);
-  syncToCloud();
-  showToast("تم حذف المصروف");
+  const exp = expenses.find(x => x.id === expId);
+  if (!exp) return;
+  requestDeleteConfirmation(
+    'تأكيد حذف المصروف',
+    `هل أنت متأكد من حذف مصروف (${exp.reason || 'مصروف'}) بقيمة ${formatJod(exp.amount || 0)} JOD؟`,
+    () => {
+      expenses = expenses.filter(x => x.id !== expId);
+      syncToCloud();
+      showToast("تم حذف المصروف");
+    }
+  );
 }
 
 function renderExpenses() {
@@ -4665,6 +5333,7 @@ function renderAll() {
   renderPersonalDebts();
   updateMarketTotal();
   updatePrivacyEyeIcons();
+  applyOwnerModeUI();
 
   if (staleItems.length > 0) {
     document.getElementById('staleAlertBox').style.display = 'block';
@@ -4743,6 +5412,7 @@ document.getElementById('extraDateInput').value = todayStr;
 document.getElementById('invDateInput').value = todayStr;
 document.getElementById('invNumberInput').value = generateNextInvoiceNumber();
 updateInvoiceTotalPreview();
+applyOwnerModeUI();
 refreshIcons();
 </script>
 </body>
