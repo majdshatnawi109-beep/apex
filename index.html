@@ -2559,6 +2559,10 @@ function listenData() {
   });
 }
 
+function sanitizeForFirebase(obj) {
+  return JSON.parse(JSON.stringify(obj, (key, value) => (value === undefined ? null : value)));
+}
+
 function writeCurrentDataToCloud() {
   if (isViewOnlyMode()) {
     showToast('وضع الاستعراض فقط: لا يمكن تعديل أو حفظ البيانات');
@@ -2569,62 +2573,75 @@ function writeCurrentDataToCloud() {
   const uid = currentUser.uid;
   const version = ++cloudWriteVersion;
 
-  const snapshot = {
-    inventory: Array.isArray(inventory) ? inventory.map(x => ({ ...x })) : [],
-    sales: Array.isArray(sales) ? sales.map(x => ({ ...x, payments: Array.isArray(x.payments) ? x.payments.map(p => ({ ...p })) : x.payments })) : [],
-    expenses: Array.isArray(expenses) ? expenses.map(x => ({ ...x })) : [],
-    extraIncomes: Array.isArray(extraIncomes) ? extraIncomes.map(x => ({ ...x })) : [],
-    invoices: Array.isArray(invoices) ? invoices.map(x => ({ ...x })) : [],
-    batches: Array.isArray(batches) ? batches.map(x => ({ ...x })) : [],
-    personalDebts: Array.isArray(personalDebts) ? personalDebts.map(x => ({ ...x })) : [],
+  const snapshot = sanitizeForFirebase({
+    inventory: Array.isArray(inventory) ? inventory : [],
+    sales: Array.isArray(sales) ? sales : [],
+    expenses: Array.isArray(expenses) ? expenses : [],
+    extraIncomes: Array.isArray(extraIncomes) ? extraIncomes : [],
+    invoices: Array.isArray(invoices) ? invoices : [],
+    batches: Array.isArray(batches) ? batches : [],
+    personalDebts: Array.isArray(personalDebts) ? personalDebts : [],
     installmentsAmount: Number(installmentsAmount || 0),
     banksAmount: Number(banksAmount || 0),
     cashOnHand: Number(cashOnHand || 0)
-  };
+  });
 
   const runWrite = () => {
-    if (!currentUser || currentUser.uid !== uid || isViewOnlyMode()) return false;
+    if (!currentUser || currentUser.uid !== uid || isViewOnlyMode()) return Promise.resolve(false);
 
-    const invObj = {};
-    const total = snapshot.inventory.length;
-    snapshot.inventory.forEach((item, index) => {
-      item.sortOrder = (total - index) * 1000;
-      invObj[item.id] = item;
-    });
+    try {
+      const invObj = {};
+      const total = snapshot.inventory.length;
+      snapshot.inventory.forEach((item, index) => {
+        if (!item || !item.id) return;
+        item.sortOrder = (total - index) * 1000;
+        invObj[item.id] = item;
+      });
 
-    const salObj = {}; snapshot.sales.forEach(s => salObj[s.id] = s);
-    const expObj = {}; snapshot.expenses.forEach(e => expObj[e.id] = e);
-    const extObj = {}; snapshot.extraIncomes.forEach(ex => extObj[ex.id] = ex);
-    const invcObj = {}; snapshot.invoices.forEach(iv => invcObj[iv.id] = iv);
-    const batObj = {}; snapshot.batches.forEach(b => batObj[b.id] = b);
-    const pdObj = {}; snapshot.personalDebts.forEach(d => pdObj[d.id] = d);
+      const salObj = {}; snapshot.sales.forEach(s => { if (s && s.id) salObj[s.id] = s; });
+      const expObj = {}; snapshot.expenses.forEach(e => { if (e && e.id) expObj[e.id] = e; });
+      const extObj = {}; snapshot.extraIncomes.forEach(ex => { if (ex && ex.id) extObj[ex.id] = ex; });
+      const invcObj = {}; snapshot.invoices.forEach(iv => { if (iv && iv.id) invcObj[iv.id] = iv; });
+      const batObj = {}; snapshot.batches.forEach(b => { if (b && b.id) batObj[b.id] = b; });
+      const pdObj = {}; snapshot.personalDebts.forEach(d => { if (d && d.id) pdObj[d.id] = d; });
 
-    updateSyncStatus('syncing');
+      updateSyncStatus('syncing');
 
-    return db.ref('stores/' + uid).set({
-      inventory: invObj,
-      sales: salObj,
-      expenses: expObj,
-      extraIncomes: extObj,
-      invoices: invcObj,
-      batches: batObj,
-      personalDebts: pdObj,
-      installmentsAmount: snapshot.installmentsAmount,
-      banksAmount: snapshot.banksAmount,
-      cashOnHand: snapshot.cashOnHand
-    }).then(() => {
-      if (currentUser && currentUser.uid === uid && version === cloudWriteVersion) {
-        isCloudReady = true;
-        saveLocalBackup(false);
-        updateSyncStatus('cloud');
-      }
-      return true;
-    }).catch(err => {
-      showFirebaseDiagnostic('فشل الرفع للسحابة: ' + (err?.code || '') + ' ' + (err?.message || err));
-      saveLocalBackup(false);
+      const payload = sanitizeForFirebase({
+        inventory: invObj,
+        sales: salObj,
+        expenses: expObj,
+        extraIncomes: extObj,
+        invoices: invcObj,
+        batches: batObj,
+        personalDebts: pdObj,
+        installmentsAmount: snapshot.installmentsAmount,
+        banksAmount: snapshot.banksAmount,
+        cashOnHand: snapshot.cashOnHand
+      });
+
+      const writePromise = db.ref('stores/' + uid).set(payload);
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('انتهت مهلة الرفع (5 ثوانٍ) — تحقق من Rules أو اتصال الإنترنت')), 5000)
+      );
+
+      return Promise.race([writePromise, timeoutPromise]).then(() => {
+        if (currentUser && currentUser.uid === uid && version === cloudWriteVersion) {
+          isCloudReady = true;
+          saveLocalBackup(false);
+          updateSyncStatus('cloud');
+        }
+        return true;
+      }).catch(err => {
+        showFirebaseDiagnostic('فشل الرفع للسحابة: ' + (err?.code || '') + ' ' + (err?.message || err));
+        updateSyncStatus('local');
+        return false;
+      });
+    } catch (syncErr) {
+      showFirebaseDiagnostic('خطأ بيانات قبل الرفع: ' + (syncErr?.message || syncErr));
       updateSyncStatus('local');
-      return false;
-    });
+      return Promise.resolve(false);
+    }
   };
 
   cloudWriteQueue = cloudWriteQueue.catch(() => false).then(runWrite);
@@ -4634,13 +4651,9 @@ function deleteSale(saleId) {
   if (!requireOwnerMode()) return;
   const s = sales.find(x => x.id === saleId);
   if (!s) return;
-  const cons = isConsignmentItem(s.item);
-  const prevBuyPrice = cons ? 0 : ((s.item && s.item.buyPrice !== undefined && s.item.buyPrice !== null) ? formatJod(s.item.buyPrice) : 0);
-  const deviceTitle = s.item?.model || 'جهاز';
   pendingDeleteSaleId = saleId;
-  document.getElementById('confirmDeleteSaleText').innerText = cons
-    ? `هل أنت متأكد من حذف بيعة (${deviceTitle}) وإرجاعه إلى المخزون كجهاز أمانة (بدون احتساب تكلفة)؟`
-    : `هل أنت متأكد من حذف بيعة (${deviceTitle}) وإرجاعه إلى المخزون بسعر شرائه السابق (${prevBuyPrice} JOD)؟`;
+  document.getElementById('confirmDeleteSaleText').innerText =
+    `هل أنت متأكد من حذف بيعة (${s.item ? s.item.model : 'جهاز'}) للعميل (${s.custName || 'عميل'})؟`;
   document.getElementById('confirmDeleteSaleModal').style.display = 'flex';
   refreshIcons();
 }
@@ -4651,147 +4664,26 @@ function cancelDeleteSale() {
 }
 
 function confirmDeleteSaleYes() {
-  if (!requireOwnerMode()) return;
-  const saleId = pendingDeleteSaleId;
-  cancelDeleteSale();
-  if (!saleId) return;
-  const idx = sales.findIndex(x => x.id === saleId);
-  if (idx === -1) return;
-  const deletedSale = sales[idx];
-  sales.splice(idx, 1);
+  if (!pendingDeleteSaleId) return;
+  const targetId = pendingDeleteSaleId;
+  pendingDeleteSaleId = null;
+  document.getElementById('confirmDeleteSaleModal').style.display = 'none';
 
-  if (deletedSale.item) {
-    const cons = isConsignmentItem(deletedSale.item);
-    const restoredBuyPrice = cons ? 0 : formatJod(deletedSale.item.buyPrice || 0);
-    const maxInvOrder = inventory.length > 0 ? Math.max(...inventory.map(getItemSortKey)) : Date.now();
-    inventory.unshift({
-      ...deletedSale.item,
-      id: deletedSale.item.id || ('item_' + Date.now()),
-      sortOrder: maxInvOrder + 1000,
-      fundingSource: cons ? 'consignment' : 'own',
-      isConsignment: cons,
-      buyPrice: restoredBuyPrice,
-      date: deletedSale.item.date || new Date().toISOString().split('T')[0]
-    });
+  const saleObj = sales.find(x => x.id === targetId);
+  sales = sales.filter(x => x.id !== targetId);
+  if (saleObj) {
+    invoices = invoices.filter(iv => iv.id !== saleObj.linkedInvoiceId && iv.linkedSaleId !== saleObj.id);
   }
-
   syncToCloud();
-  showToast("تم حذف البيعة وإرجاع الجهاز للمخزون");
+  showToast("تم حذف البيعة");
 }
 
 function isOpenDebt(s) {
   if (s.payType !== 'debt') return false;
-  if (s.isSettled === true) return false;
-  if (s.remaining !== undefined && s.remaining !== null) return Number(s.remaining) > 0;
-  return Number(s.paid || 0) < Number(s.sellPrice || 0);
-}
-
-function addDebtPayment(saleId) {
-  if (!requireOwnerMode()) return;
-  const inp = document.getElementById('payInp_' + saleId);
-  const amt = formatJod(parseFloat(inp.value) || 0);
-  if (amt <= 0) return showToast("أدخل مبلغ دفعة صحيح");
-
-  const s = sales.find(x => x.id === saleId);
-  if (!s) return;
-
-  const payDate = new Date().toISOString().split('T')[0];
-  if (!Array.isArray(s.payments)) s.payments = [];
-  s.payments.push({ id: 'pay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), amount: amt, date: payDate });
-
-  syncDebtTotalsFromPayments(s);
-  inp.value = '';
-  syncToCloud();
-  showToast("تم تسجيل الدفعة وتحديث الذمة");
-}
-
-function editDebtPayment(saleId, paymentId) {
-  if (!requireOwnerMode()) return;
-  const s = sales.find(x => x.id === saleId);
-  if (!s || !Array.isArray(s.payments)) return;
-  const pay = s.payments.find(p => p.id === paymentId);
-  if (!pay) return;
-
-  const inp = document.getElementById('editPayAmt_' + paymentId);
-  const newAmt = formatJod(parseFloat(inp.value) || 0);
-  if (newAmt <= 0) return showToast("أدخل قيمة دفعة صحيحة");
-
-  pay.amount = newAmt;
-  syncDebtTotalsFromPayments(s);
-  syncToCloud();
-  showToast("تم تعديل قيمة الدفعة");
-}
-
-function deleteDebtPayment(saleId, paymentId) {
-  if (!requireOwnerMode()) return;
-  const s = sales.find(x => x.id === saleId);
-  if (!s || !Array.isArray(s.payments)) return;
-  const pay = s.payments.find(p => p.id === paymentId);
-  if (!pay) return;
-
-  requestDeleteConfirmation(
-    'تأكيد حذف الدفعة',
-    `هل أنت متأكد من حذف الدفعة بقيمة ${formatJod(pay.amount || 0)} JOD الخاصة بـ (${s.custName || 'عميل'})؟`,
-    () => {
-      const curSale = sales.find(x => x.id === saleId);
-      if (!curSale || !Array.isArray(curSale.payments)) return;
-      curSale.payments = curSale.payments.filter(p => p.id !== paymentId);
-      syncDebtTotalsFromPayments(curSale);
-      syncToCloud();
-      showToast("تم حذف الدفعة");
-    }
-  );
-}
-
-function renderDebtItemCard(s) {
-  const buyPrice = isConsignmentItem(s.item) ? 0 : formatJod(s.item?.buyPrice || 0);
-  const paid = formatJod(s.paid || 0);
-  const rem = formatJod(Math.max(0, buyPrice - paid));
-  const paymentsList = Array.isArray(s.payments) ? s.payments : [];
-
-  const paymentsHtml = paymentsList.map((p, idx) => `
-    <div class="payment-row-item">
-      <div>
-        <span>دفعة #${idx + 1}</span>
-        <span style="color:var(--muted); margin-right:6px;">(${escapeHtml(p.date || s.date || '-')})</span>
-      </div>
-      <div style="display:flex; align-items:center; gap:4px;">
-        <input type="number" id="editPayAmt_${p.id}" value="${formatJod(p.amount)}" step="0.5" min="0" style="width:74px; padding:4px 6px; font-size:11.5px;">
-        <button type="button" class="btn btn-xs btn-blue" onclick="editDebtPayment('${s.id}', '${p.id}')" title="تعديل الدفعة">
-          <i data-lucide="check" class="ico-sm"></i>
-        </button>
-        <button type="button" class="btn btn-xs btn-danger" onclick="deleteDebtPayment('${s.id}', '${p.id}')" title="حذف الدفعة">
-          <i data-lucide="trash-2" class="ico-sm"></i>
-        </button>
-      </div>
-    </div>
-  `).join('');
-
-  return `
-    <div class="debt-item-box">
-      <div style="display:flex; justify-content:space-between; align-items:start; gap:8px;">
-        <div>
-          <div style="font-weight:900; font-size:14.5px; color:#0f172a;">${escapeHtml(s.custName || 'عميل ذمم')}</div>
-          <div style="font-size:12px; color:#334155; font-weight:700; margin-top:2px;">الجهاز: ${escapeHtml(s.item ? s.item.model : 'جهاز')} (${escapeHtml(s.item?.storage || '')})</div>
-          <div style="font-size:11px; color:var(--muted); margin-top:2px;">تاريخ البيع: ${escapeHtml(s.date || '-')}${s.dueDate ? ' • استحقاق: ' + escapeHtml(s.dueDate) : ''}</div>
-        </div>
-        <div style="text-align:left;">
-          <span class="badge badge-stale">متبقي: ${rem} JOD</span>
-          <div style="font-size:11px; color:#065f46; font-weight:800; margin-top:4px;">المحصّل: ${paid} / ${buyPrice} JOD</div>
-        </div>
-      </div>
-
-      ${paymentsList.length ? `<div style="margin-top:8px;"><div style="font-size:11px; font-weight:800; color:#991b1b;">الدفعات المسجلة:</div>${paymentsHtml}</div>` : ''}
-
-      <div style="display:flex; gap:6px; margin-top:10px; align-items:center;">
-        <input type="number" id="payInp_${s.id}" placeholder="قيمة دفعة جديدة (JOD)" step="0.5" min="0" style="padding:8px 10px; font-size:12.5px;">
-        <button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; padding:8px 12px;" onclick="addDebtPayment('${s.id}')">
-          <i data-lucide="plus" class="ico-sm"></i>
-          <span>إضافة دفعة</span>
-        </button>
-      </div>
-    </div>
-  `;
+  if (isConsignmentItem(s.item)) return false;
+  const buyPrice = Number(s.item?.buyPrice || 0);
+  const paid = Number(s.paid || 0);
+  return Math.max(0, buyPrice - paid) > 0;
 }
 
 function openDebtsModal() {
@@ -4806,27 +4698,143 @@ function closeDebtsModal() {
 
 function renderDebtsModalContent() {
   const openDebts = sales.filter(isOpenDebt);
-  const totalRem = formatJod(openDebts.reduce((sum, d) => {
-    const buyP = isConsignmentItem(d.item) ? 0 : formatJod(d.item?.buyPrice || 0);
-    return sum + Math.max(0, buyP - Number(d.paid || 0));
-  }, 0));
-  document.getElementById('debtsModalTotal').innerText = `إجمالي الذمم المتبقية: ${totalRem} JOD (${openDebts.length} ذمم جارية)`;
+  let totalRemaining = 0;
+  openDebts.forEach(s => {
+    const buyPrice = Number(s.item?.buyPrice || 0);
+    const paid = Number(s.paid || 0);
+    totalRemaining += Math.max(0, buyPrice - paid);
+  });
+
+  document.getElementById('debtsModalTotal').innerText =
+    `إجمالي الذمم المتبقية: ${formatJod(totalRemaining)} JOD (${openDebts.length} ذمم جارية)`;
+
   const body = document.getElementById('debtsModalBody');
-  body.innerHTML = openDebts.length
-    ? openDebts.map(renderDebtItemCard).join('')
-    : '<p style="text-align:center; color:var(--muted); padding:16px;">لا توجد ذمم جارية حالياً</p>';
+  if (!openDebts.length) {
+    body.innerHTML = '<p style="text-align:center; color:var(--muted); padding:20px; font-weight:700;">لا توجد ذمم جارية حالياً</p>';
+    return;
+  }
+
+  body.innerHTML = openDebts.map(s => {
+    const buyPrice = formatJod(s.item?.buyPrice || 0);
+    const paid = formatJod(s.paid || 0);
+    const rem = formatJod(Math.max(0, buyPrice - paid));
+    const paymentsList = Array.isArray(s.payments) ? s.payments : [];
+
+    const paymentsHtml = paymentsList.length
+      ? paymentsList.map((p, idx) => `
+          <div class="payment-row-item">
+            <span>دفعة #${idx + 1}: <b>${formatJod(p.amount)} JOD</b> <span style="color:var(--muted); font-size:10.5px;">(${escapeHtml(p.date || '')})</span></span>
+            <span style="display:inline-flex; gap:4px;">
+              <button type="button" class="btn btn-xs" style="background:#dbeafe; color:#1e40af;" onclick="editDebtPayment('${s.id}', '${p.id}')" title="تعديل الدفعة">
+                <i data-lucide="pencil" class="ico-sm"></i>
+                <span>تعديل</span>
+              </button>
+              <button type="button" class="btn btn-xs" style="background:#fee2e2; color:#991b1b;" onclick="deleteDebtPayment('${s.id}', '${p.id}')" title="حذف الدفعة">
+                <i data-lucide="trash-2" class="ico-sm"></i>
+                <span>حذف</span>
+              </button>
+            </span>
+          </div>
+        `).join('')
+      : `<div style="font-size:11px; color:var(--muted); margin-top:5px;">لا توجد دفعات مسجلة بعد</div>`;
+
+    return `
+      <div class="debt-item-box">
+        <div style="display:flex; justify-content:space-between; align-items:start; gap:8px;">
+          <div>
+            <div style="font-weight:900; font-size:14.5px; color:#0f172a;">${escapeHtml(s.custName || 'عميل ذمم')}</div>
+            <div style="font-size:12px; color:#334155; font-weight:700; margin-top:2px;">${escapeHtml(s.item ? s.item.model : 'جهاز')} (${escapeHtml(s.item?.storage || '')})</div>
+            <div style="font-size:11px; color:var(--muted); margin-top:3px;">تاريخ البيع: ${escapeHtml(s.date || '-')} ${s.dueDate ? '• الاستحقاق: ' + escapeHtml(s.dueDate) : ''}</div>
+          </div>
+          <div style="text-align:left;">
+            <div style="font-size:11px; color:var(--muted); font-weight:700;">سعر الجهاز: <b>${buyPrice} JOD</b></div>
+            <div style="font-size:12px; color:#059669; font-weight:800;">المقبوض: ${paid} JOD</div>
+            <div style="font-size:14px; color:var(--danger); font-weight:900;">المتبقي: ${rem} JOD</div>
+          </div>
+        </div>
+
+        <div style="margin-top:8px; padding-top:8px; border-top:1px dashed #fca5a5;">
+          <div style="font-size:11.5px; font-weight:800; color:#991b1b;">سجل الدفعات:</div>
+          ${paymentsHtml}
+        </div>
+
+        <div style="display:flex; gap:6px; margin-top:10px; align-items:center; flex-wrap:wrap;">
+          <input type="number" id="addPayInp_${s.id}" placeholder="دفعة جديدة (JOD)" step="0.5" min="0" style="flex:1; min-width:120px; padding:8px 10px; font-size:12.5px; background:#fff;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="addDebtPayment('${s.id}')">
+            <i data-lucide="plus" class="ico-sm"></i>
+            <span>إضافة دفعة</span>
+          </button>
+          <button type="button" class="btn btn-sm" style="background:#dbeafe; color:#1e40af;" onclick="closeDebtsModal(); openEditSaleModal('${s.id}')">
+            <i data-lucide="pencil" class="ico-sm"></i>
+            <span>تعديل</span>
+          </button>
+          <button type="button" class="btn btn-sm" style="background:#fee2e2; color:#991b1b;" onclick="deleteSale('${s.id}')" title="حذف الذمة">
+            <i data-lucide="trash-2" class="ico-sm"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
   refreshIcons();
   applyOwnerModeUI();
 }
 
+function addDebtPayment(saleId) {
+  if (!requireOwnerMode()) return;
+  const s = sales.find(x => x.id === saleId);
+  if (!s) return;
+  const inp = document.getElementById('addPayInp_' + saleId);
+  const amt = formatJod(parseFloat(inp.value) || 0);
+  if (amt <= 0) return showToast("أدخل مبلغ دفعة صحيح");
+  if (!Array.isArray(s.payments)) s.payments = [];
+  s.payments.push({ id: 'pay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), amount: amt, date: new Date().toISOString().split('T')[0] });
+  syncDebtTotalsFromPayments(s);
+  syncToCloud();
+  showToast("تمت إضافة الدفعة وتحديث الربح");
+}
+
+function editDebtPayment(saleId, paymentId) {
+  if (!requireOwnerMode()) return;
+  const s = sales.find(x => x.id === saleId);
+  if (!s || !Array.isArray(s.payments)) return;
+  const p = s.payments.find(x => x.id === paymentId);
+  if (!p) return;
+  const raw = prompt("تعديل قيمة الدفعة (JOD):", formatJod(p.amount));
+  if (raw === null) return;
+  const newAmt = formatJod(parseFloat(raw));
+  if (isNaN(newAmt) || newAmt <= 0) return showToast("قيمة دفعة غير صحيحة");
+  p.amount = newAmt;
+  syncDebtTotalsFromPayments(s);
+  syncToCloud();
+  showToast("تم تعديل الدفعة وتحديث الربح");
+}
+
+function deleteDebtPayment(saleId, paymentId) {
+  if (!requireOwnerMode()) return;
+  const s = sales.find(x => x.id === saleId);
+  if (!s || !Array.isArray(s.payments)) return;
+  const p = s.payments.find(x => x.id === paymentId);
+  if (!p) return;
+  requestDeleteConfirmation(
+    'تأكيد حذف الدفعة',
+    `هل أنت متأكد من حذف هذه الدفعة بقيمة ${formatJod(p.amount)} JOD؟`,
+    () => {
+      const curSale = sales.find(x => x.id === saleId);
+      if (!curSale || !Array.isArray(curSale.payments)) return;
+      curSale.payments = curSale.payments.filter(x => x.id !== paymentId);
+      syncDebtTotalsFromPayments(curSale);
+      syncToCloud();
+      showToast("تم حذف الدفعة وتحديث المتبقي");
+    }
+  );
+}
+
 function addExpense() {
   if (!requireOwnerMode()) return;
-  const reason = document.getElementById('expReasonInput').value.trim();
-  const amount = formatJod(parseFloat(document.getElementById('expAmountInput').value));
+  const reason = document.getElementById('expReasonInput').value.trim() || 'مصروف عام';
+  const amount = formatJod(parseFloat(document.getElementById('expAmountInput').value) || 0);
   const date = document.getElementById('expDateInput').value || new Date().toISOString().split('T')[0];
-
-  if (!reason) return showToast("اكتب سبب المصروف أولاً");
-  if (!amount || amount <= 0) return showToast("أدخل قيمة صحيحة للمصروف");
+  if (amount <= 0) return showToast("أدخل قيمة المصروف");
 
   const maxOrder = expenses.length > 0 ? Math.max(...expenses.map(getItemSortKey)) : Date.now();
   expenses.unshift({ id: 'exp_' + Date.now(), sortOrder: maxOrder + 1000, reason, amount, date });
@@ -4834,8 +4842,7 @@ function addExpense() {
 
   document.getElementById('expReasonInput').value = '';
   document.getElementById('expAmountInput').value = '';
-  document.getElementById('expDateInput').value = new Date().toISOString().split('T')[0];
-  showToast("تمت إضافة المصروف وخصمه من الأرباح");
+  showToast("تم تسجيل المصروف");
 }
 
 function openEditExpenseModal(expId) {
@@ -4859,24 +4866,23 @@ function saveExpenseEdit() {
   const expId = document.getElementById('editExpenseId').value;
   const idx = expenses.findIndex(x => x.id === expId);
   if (idx === -1) return;
-  const reason = document.getElementById('editExpReasonInput').value.trim();
-  const amount = formatJod(parseFloat(document.getElementById('editExpAmountInput').value));
+  const reason = document.getElementById('editExpReasonInput').value.trim() || 'مصروف عام';
+  const amount = formatJod(parseFloat(document.getElementById('editExpAmountInput').value) || 0);
   const date = document.getElementById('editExpDateInput').value || expenses[idx].date || new Date().toISOString().split('T')[0];
-  if (!reason) return showToast("اكتب سبب المصروف");
-  if (isNaN(amount) || amount < 0) return showToast("قيمة المصروف غير صحيحة");
+  if (amount <= 0) return showToast("أدخل قيمة مصروف صحيحة");
   expenses[idx] = { ...expenses[idx], reason, amount, date };
   syncToCloud();
   closeEditExpenseModal();
-  showToast("تم تحديث المصروف");
+  showToast("تم تعديل المصروف");
 }
 
 function deleteExpense(expId) {
   if (!requireOwnerMode()) return;
-  const item = expenses.find(x => x.id === expId);
-  if (!item) return;
+  const exp = expenses.find(x => x.id === expId);
+  if (!exp) return;
   requestDeleteConfirmation(
     'تأكيد حذف المصروف',
-    `هل أنت متأكد من حذف المصروف (${item.reason || 'مصروف'}) بقيمة ${formatJod(item.amount || 0)} JOD؟`,
+    `هل أنت متأكد من حذف المصروف (${exp.reason || 'مصروف'}) بقيمة ${formatJod(exp.amount || 0)} JOD؟`,
     () => {
       expenses = expenses.filter(x => x.id !== expId);
       syncToCloud();
@@ -4885,35 +4891,8 @@ function deleteExpense(expId) {
   );
 }
 
-function renderExpenses() {
-  const totalExp = formatJod(expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0));
-  document.getElementById('expTotalBar').innerText = `${totalExp} JOD (${expenses.length} بند)`;
-
-  document.getElementById('expensesList').innerHTML = expenses.map(e => `
-    <div class="item-card" style="border-right: 4px solid #f59e0b;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <div>
-          <div style="font-weight:900; font-size:14.5px;">${escapeHtml(e.reason)}</div>
-          <div style="font-size:11.5px; color:var(--muted); font-weight:700; margin-top:3px;">${escapeHtml(e.date || '-')}</div>
-        </div>
-        <div style="text-align:left;">
-          <div style="font-weight:900; color:#b45309; font-size:15px;">-${formatJod(e.amount || 0)} JOD</div>
-          <div style="display:flex; gap:4px; margin-top:6px; justify-content:flex-end;">
-            <button class="btn btn-sm" style="background:#dbeafe; color:#1e40af;" onclick="openEditExpenseModal('${e.id}')">
-              <i data-lucide="pencil" class="ico-sm"></i>
-              <span>تعديل</span>
-            </button>
-            <button class="btn btn-sm" style="background:#fee2e2; color:#991b1b;" onclick="deleteExpense('${e.id}')" title="حذف">
-              <i data-lucide="trash-2" class="ico-sm"></i>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  `).join('') || '<p style="text-align:center; color:var(--muted);">لا توجد مصروفات مسجلة</p>';
-}
-
 function renderAll() {
+  recalculateAllSalesProfits();
   updatePrivacyEyeIcons();
 
   let totalCost = 0, newCost = 0, usedCost = 0;
@@ -4921,11 +4900,10 @@ function renderAll() {
 
   inventory.forEach(i => {
     const p = Number(i.buyPrice || 0);
-    const used = isItemUsed(i);
     const cons = isConsignmentItem(i);
     if (!cons) {
       totalCost += p;
-      if (used) usedCost += p;
+      if (isItemUsed(i)) usedCost += p;
       else newCost += p;
     }
     if (getDaysOld(i.date) >= 12) staleItems.push(i);
@@ -4935,20 +4913,15 @@ function renderAll() {
   document.getElementById('statNewVal').innerText = maskMoney(formatJod(newCost) + " JOD");
   document.getElementById('statUsedVal').innerText = maskMoney(formatJod(usedCost) + " JOD");
   document.getElementById('statCount').innerText = inventory.length;
-  document.getElementById('statInvoicesCount').innerText = invoices.length;
 
-  let salesProfit = 0, monthSalesProfit = 0, totalDebtRemaining = 0, openDebtsCount = 0;
+  updateMarketTotal();
+
+  let totalProfit = 0, monthProfit = 0;
   const curMonth = new Date().toISOString().slice(0, 7);
-
   sales.forEach(s => {
     const p = Number(s.profit || 0);
-    salesProfit += p;
-    if ((s.date || '').startsWith(curMonth)) monthSalesProfit += p;
-    if (isOpenDebt(s)) {
-      const buyP = isConsignmentItem(s.item) ? 0 : formatJod(s.item?.buyPrice || 0);
-      totalDebtRemaining += Math.max(0, buyP - Number(s.paid || 0));
-      openDebtsCount++;
-    }
+    totalProfit += p;
+    if ((s.date || '').startsWith(curMonth)) monthProfit += p;
   });
 
   let totalExtra = 0, monthExtra = 0;
@@ -4965,83 +4938,82 @@ function renderAll() {
     if ((e.date || '').startsWith(curMonth)) monthExpenses += amt;
   });
 
-  const netProfit = formatJod(salesProfit + totalExtra - totalExpenses);
-  const netMonthProfit = formatJod(monthSalesProfit + monthExtra - monthExpenses);
+  const netTotalProfit = formatJod(totalProfit + totalExtra - totalExpenses);
+  const netMonthProfit = formatJod(monthProfit + monthExtra - monthExpenses);
 
-  document.getElementById('statProfit').innerText = maskMoney(netProfit + " JOD");
-  document.getElementById('statMonthProfit').innerText = `هذا الشهر: ${maskMoney(netMonthProfit + " JOD")} • تفاصيل PDF`;
-  document.getElementById('statExtraIncome').innerText = maskMoney("+" + formatJod(totalExtra) + " JOD");
-  document.getElementById('statExtraIncomeSub').innerHTML = `<span>${extraIncomes.length} بند • تعديل</span><i data-lucide="arrow-up-left" class="ico-sm"></i>`;
+  document.getElementById('statProfit').innerText = maskMoney(netTotalProfit + " JOD");
+  document.getElementById('statMonthProfit').innerText = "هذا الشهر: " + maskMoney(netMonthProfit + " JOD") + " • تفاصيل PDF";
+
+  document.getElementById('statInvoicesCount').innerText = invoices.length;
+  document.getElementById('statExtraIncome').innerText = "+" + maskMoney(formatJod(totalExtra) + " JOD");
+  document.getElementById('statExtraIncomeSub').innerHTML = `<span>${extraIncomes.length} بند • يزيد على الربح</span><i data-lucide="arrow-up-left" class="ico-sm"></i>`;
+
   document.getElementById('statExpenses').innerText = maskMoney(formatJod(totalExpenses) + " JOD");
-  document.getElementById('statExpensesSub').innerHTML = `<span>${expenses.length} بند • تعديل</span><i data-lucide="arrow-up-left" class="ico-sm"></i>`;
-  document.getElementById('statDebts').innerText = maskMoney(formatJod(totalDebtRemaining) + " JOD");
-  document.getElementById('statDebtsCount').innerText = `${openDebtsCount} ذمم جارية`;
+  document.getElementById('statExpensesSub').innerHTML = `<span>${expenses.length} بند • يُخصم من الربح</span><i data-lucide="arrow-up-left" class="ico-sm"></i>`;
+  document.getElementById('expTotalBar').innerText = maskMoney(formatJod(totalExpenses) + " JOD") + ` (${expenses.length} بند)`;
 
-  updateMarketTotal();
+  const openDebts = sales.filter(isOpenDebt);
+  let totalRemainingDebt = 0;
+  openDebts.forEach(s => {
+    const buyPrice = Number(s.item?.buyPrice || 0);
+    const paid = Number(s.paid || 0);
+    totalRemainingDebt += Math.max(0, buyPrice - paid);
+  });
+
+  document.getElementById('statDebts').innerText = maskMoney(formatJod(totalRemainingDebt) + " JOD");
+  document.getElementById('statDebtsCount').innerText = `${openDebts.length} ذمم جارية (اضغط للتفاصيل)`;
 
   const alertBox = document.getElementById('staleAlertBox');
-  if (staleItems.length) {
+  if (staleItems.length > 0) {
     alertBox.style.display = 'block';
-    document.getElementById('staleList').innerHTML = staleItems.map(s =>
-      `• ${escapeHtml(s.model)} (${escapeHtml(s.color || '-')}) — مضى عليه ${getDaysOld(s.date)} يوم`
-    ).join('<br>');
+    document.getElementById('staleList').innerHTML = staleItems.map(x => `• ${escapeHtml(x.model)} (${getDaysOld(x.date)} يوم)`).join('<br>');
   } else {
     alertBox.style.display = 'none';
   }
 
   const sel = document.getElementById('sellItemSelect');
-  const prevSelected = sel.value;
+  const prevSel = sel.value;
   sel.innerHTML = inventory.map(i => {
     const consTag = isConsignmentItem(i) ? ' [أمانة]' : '';
-    const batchTag = i.batchId ? ' [دفعة]' : '';
-    return `<option value="${i.id}">${escapeHtml(i.model)} - ${escapeHtml(i.storage || '')} - ${escapeHtml(i.color || '')}${consTag}${batchTag}</option>`;
+    const batchTag = i.batchId ? ` [${i.batchTitle || 'دفعة'}]` : '';
+    const priceTag = isConsignmentItem(i) ? 'بدون تكلفة' : `${formatJod(i.buyPrice || 0)} JOD`;
+    return `<option value="${i.id}">${escapeHtml(i.model)} (${escapeHtml(i.storage || '')}) - ${escapeHtml(i.color || '')}${consTag}${batchTag} [${priceTag}]</option>`;
   }).join('');
-  if (prevSelected && inventory.some(i => i.id === prevSelected)) {
-    sel.value = prevSelected;
-  }
+  if (prevSel && [...sel.options].some(o => o.value === prevSel)) sel.value = prevSel;
   updateSellHint();
 
   document.getElementById('salesList').innerHTML = sales.map(s => {
     const isDebt = s.payType === 'debt';
-    const openDebt = isOpenDebt(s);
     const cons = isConsignmentItem(s.item);
-    const buyP = cons ? 0 : formatJod(s.item?.buyPrice || 0);
-    const paidAmt = formatJod(s.paid || 0);
-    const remAmt = formatJod(Math.max(0, buyP - paidAmt));
-    const prof = formatJod(s.profit || 0);
-    const profColor = prof >= 0 ? 'var(--accent-dark)' : 'var(--danger)';
-
-    let badgeHtml = '';
-    if (cons) {
-      badgeHtml = `<span class="badge badge-consignment">أمانة / عمولة</span>`;
-    } else if (isDebt) {
-      badgeHtml = openDebt
-        ? `<span class="badge badge-stale">ذمم • متبقي ${remAmt} JOD</span>`
-        : `<span class="badge badge-new">ذمم مسددة</span>`;
-    } else {
-      badgeHtml = `<span class="badge badge-new">كاش</span>`;
-    }
-
-    const debtDetailsHtml = isDebt ? `
-      <div style="font-size:11.5px; color:#991b1b; font-weight:700; margin-top:4px;">
-        العميل: <b>${escapeHtml(s.custName || '-')}</b> • سعر الجهاز: <b>${buyP} JOD</b> • المحصّل: <b>${paidAmt} JOD</b> • المتبقي: <b>${remAmt} JOD</b>
-        ${s.dueDate ? ` • استحقاق: ${escapeHtml(s.dueDate)}` : ''}
-      </div>
-    ` : (cons ? `<div style="font-size:11.5px; color:#0f766e; font-weight:700; margin-top:4px;">سعر البيع: <b>${formatJod(s.sellPrice || 0)} JOD</b> • ربحك المحتسب: <b>+${prof} JOD</b></div>` : '');
+    const buyPrice = formatJod(s.item?.buyPrice || 0);
+    const paid = formatJod(s.paid || 0);
+    const rem = formatJod(Math.max(0, buyPrice - paid));
+    const settled = isDebt && !cons && rem <= 0;
+    const pVal = formatJod(s.profit || 0);
 
     return `
       <div class="item-card">
         <div style="display:flex; justify-content:space-between; align-items:start; gap:8px;">
           <div>
-            ${badgeHtml}
-            <div style="font-weight:900; margin-top:5px;">${escapeHtml(s.item ? s.item.model : 'جهاز')}</div>
-            <div style="font-size:11.5px; color:var(--muted); font-weight:600;">${escapeHtml(s.date || '-')}</div>
-            ${debtDetailsHtml}
+            <b>${escapeHtml(s.item ? s.item.model : 'جهاز')}</b>
+            ${cons ? `<span class="badge badge-consignment">أمانة</span>` : ''}
+            <div style="font-size:12px; color:var(--muted); font-weight:600;">${escapeHtml(s.custName || '')} • ${escapeHtml(s.date || '')}</div>
+            ${s.warranty ? `<div style="margin-top:4px;"><span class="badge badge-warranty">كفالة: ${escapeHtml(s.warranty)}</span></div>` : ''}
+            ${isDebt ? `<div style="font-size:11.5px; color:${settled ? 'var(--accent-dark)' : 'var(--danger)'}; font-weight:800; margin-top:3px;">
+              ${cons ? `أمانة • المقبوض: ${paid} JOD` : (settled ? `تم تغطية سعر الجهاز (${paid}/${buyPrice} JOD)` : `المقبوض: ${paid} / ${buyPrice} JOD (المتبقي: ${rem} JOD)`)}
+            </div>` : ''}
           </div>
-          <div style="text-align:left; flex-shrink:0;">
-            <div style="font-weight:900; color:#2563eb;">بيع: ${formatJod(s.sellPrice || 0)} JOD</div>
-            <div style="font-size:12px; font-weight:800; color:${profColor};">ربح: ${prof >= 0 ? '+' : ''}${prof} JOD</div>
+          <div style="text-align:left;">
+            <div style="font-weight:900; color:#0f172a;">${isDebt ? `سعر الجهاز: ${buyPrice} JOD` : `${formatJod(s.sellPrice || 0)} JOD`}</div>
+            <div style="font-size:11.5px; font-weight:800; color:${pVal >= 0 ? 'var(--accent-dark)' : 'var(--danger)'};">
+              ${isDebt ? `الربح المحقق: ${pVal >= 0 ? '+' : ''}${pVal} JOD` : `الربح: ${pVal >= 0 ? '+' : ''}${pVal} JOD`}
+            </div>
             <div style="display:flex; gap:4px; margin-top:6px; justify-content:flex-end; flex-wrap:wrap;">
+              ${s.linkedInvoiceId ? `
+                <button class="btn btn-sm" style="background:#eef2ff; color:#1e40af;" onclick="openInvoicePreview('${s.linkedInvoiceId}')">
+                  <i data-lucide="printer" class="ico-sm"></i>
+                  <span>فاتورة</span>
+                </button>` : ''}
               <button class="btn btn-sm" style="background:#dbeafe; color:#1e40af;" onclick="openEditSaleModal('${s.id}')">
                 <i data-lucide="pencil" class="ico-sm"></i>
                 <span>تعديل</span>
@@ -5052,46 +5024,67 @@ function renderAll() {
             </div>
           </div>
         </div>
-      </div>
-    `;
+      </div>`;
   }).join('') || '<p style="text-align:center; color:var(--muted);">لا توجد مبيعات بعد</p>';
 
-  renderInv();
-  renderInvoices();
+  document.getElementById('expensesList').innerHTML = expenses.map(e => `
+    <div class="item-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <div>
+          <b>${escapeHtml(e.reason)}</b>
+          <div style="font-size:11px; color:var(--muted);">${escapeHtml(e.date || '')}</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span style="font-weight:900; color:#b45309;">-${maskMoney(formatJod(e.amount) + " JOD")}</span>
+          <button class="btn btn-sm" style="background:#dbeafe; color:#1e40af;" onclick="openEditExpenseModal('${e.id}')">
+            <i data-lucide="pencil" class="ico-sm"></i>
+            <span>تعديل</span>
+          </button>
+          <button class="btn btn-sm" style="background:#fee2e2; color:#991b1b;" onclick="deleteExpense('${e.id}')" title="حذف المصروف">
+            <i data-lucide="trash-2" class="ico-sm"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+
   renderExtraIncomes();
-  renderExpenses();
+  renderInvoices();
+  renderInv();
   renderPersonalDebts();
   renderInstallments();
   renderBanks();
-  refreshIcons();
   applyOwnerModeUI();
+  refreshIcons();
 }
 
 function openPdfReport() {
-  const ownedItems = inventory.filter(i => !isConsignmentItem(i));
-  const totalCost = formatJod(ownedItems.reduce((sum, i) => sum + Number(i.buyPrice || 0), 0));
-  document.getElementById('pdfDate').innerText = "تاريخ الكشف: " + new Date().toLocaleDateString('ar-JO') + " • الأجهزة المملوكة: " + ownedItems.length + " من أصل " + inventory.length;
+  document.getElementById('pdfDate').innerText = "تاريخ الكشف: " + new Date().toLocaleDateString('ar-JO');
+  const rows = inventory.map((i, idx) => {
+    const cons = isConsignmentItem(i);
+    const noteText = i.note ? `<div style="font-size:10.5px; color:#b45309; font-weight:700;">ملاحظة: ${escapeHtml(i.note)}</div>` : '';
+    const priceCell = i.batchId
+      ? 'دفعة'
+      : (cons ? (i.expectedProfit != null ? `أمانة (ربح +${formatJod(i.expectedProfit)})` : 'أمانة') : `${formatJod(i.buyPrice || 0)} JOD`);
+    return `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><b>${escapeHtml(i.model)}</b><div style="font-size:10.5px; color:#64748b;">${escapeHtml(i.color || '')} • ${i.battery || 100}%</div>${noteText}</td>
+        <td>${escapeHtml(i.storage || '')}</td>
+        <td>${isItemUsed(i) ? 'مستخدم' : 'جديد'}</td>
+        <td>${escapeHtml(i.imei || '-')}</td>
+        <td><b>${priceCell}</b></td>
+      </tr>`;
+  }).join('');
 
-  const rows = ownedItems.map((i, idx) => `
-    <tr>
-      <td>${idx + 1}</td>
-      <td><b>${escapeHtml(i.model)}</b><br><span style="color:#64748b;">${escapeHtml(i.storage || '')} • ${escapeHtml(i.color || '')}</span></td>
-      <td>${isItemUsed(i) ? 'مستخدم' : 'جديد'}</td>
-      <td>${escapeHtml(i.imei || '-')}</td>
-      <td><b>${formatJod(i.buyPrice || 0)} JOD</b></td>
-    </tr>
-  `).join('');
+  const ownedSum = formatJod(inventory.reduce((acc, item) => isConsignmentItem(item) ? acc : acc + Number(item.buyPrice || 0), 0));
 
   document.getElementById('pdfBody').innerHTML = `
+    <p style="font-size:13px; font-weight:800;">إجمالي الأجهزة: ${inventory.length} • تكلفة الأجهزة المملوكة: ${ownedSum} JOD</p>
     <table>
-      <thead><tr><th>#</th><th>الجهاز</th><th>الحالة</th><th>IMEI</th><th>التكلفة</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="5">لا توجد أجهزة مملوكة في المخزون</td></tr>'}</tbody>
-    </table>
-    <div style="margin-top:14px; padding:12px; background:#f1f5f9; border-radius:12px; display:flex; justify-content:space-between; font-weight:900;">
-      <span>إجمالي تكلفة الأجهزة المملوكة</span>
-      <span style="color:var(--accent-dark); font-size:16px;">${totalCost} JOD</span>
-    </div>
-  `;
+      <thead><tr><th>#</th><th>الموديل</th><th>السعة</th><th>الحالة</th><th>IMEI</th><th>التكلفة</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6">المخزون فارغ</td></tr>'}</tbody>
+    </table>`;
   document.getElementById('pdfModal').style.display = 'flex';
   refreshIcons();
 }
@@ -5103,24 +5096,25 @@ function closePdf() {
 }
 
 function printStockPdf() {
-  document.getElementById('profitReportModal').classList.remove('print-target');
   document.getElementById('invoicePreviewModal').classList.remove('print-target');
+  document.getElementById('profitReportModal').classList.remove('print-target');
   document.getElementById('pdfModal').classList.add('print-target');
   window.print();
 }
 
-const todayStr = new Date().toISOString().split('T')[0];
-document.getElementById('dateInput').value = todayStr;
-document.getElementById('expDateInput').value = todayStr;
-document.getElementById('extraDateInput').value = todayStr;
-document.getElementById('invDateInput').value = todayStr;
+document.getElementById('dateInput').value = new Date().toISOString().split('T')[0];
+document.getElementById('expDateInput').value = new Date().toISOString().split('T')[0];
+document.getElementById('extraDateInput').value = new Date().toISOString().split('T')[0];
+document.getElementById('invDateInput').value = new Date().toISOString().split('T')[0];
 document.getElementById('invNumberInput').value = generateNextInvoiceNumber();
 updateModelsAndColors();
-updateInvoiceTotalPreview();
 updateBackButton();
 renderAll();
 refreshIcons();
-applyOwnerModeUI();
+
+window.addEventListener('beforeunload', () => {
+  saveLocalBackupNow(false);
+});
 </script>
 </body>
 </html>
