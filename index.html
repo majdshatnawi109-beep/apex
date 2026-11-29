@@ -2308,7 +2308,11 @@ function applyOwnerModeUI() {
   document.querySelectorAll(mutatingSelectors.join(',')).forEach(el => {
     if (el.closest('.no-print') || el.hasAttribute('data-view-allowed')) return;
     if (viewOnly) {
-      el.dataset.prevDisabled = el.disabled ? '1' : '0';
+      // احفظ حالة التعطيل الأصلية مرة واحدة فقط، ولا تستبدلها كل مرة
+      // حتى نستطيع إعادة تفعيل الحقول فور الدخول بوضع المالك.
+      if (!Object.prototype.hasOwnProperty.call(el.dataset, 'prevDisabled')) {
+        el.dataset.prevDisabled = el.disabled ? '1' : '0';
+      }
       el.disabled = true;
       el.style.opacity = '0.45';
       el.style.pointerEvents = 'none';
@@ -2316,6 +2320,7 @@ function applyOwnerModeUI() {
       if (el.dataset.prevDisabled === '0') el.disabled = false;
       el.style.opacity = '';
       el.style.pointerEvents = '';
+      delete el.dataset.prevDisabled;
     }
   });
 
@@ -3080,6 +3085,7 @@ function renderPersonalDebts() {
         </div>
       </div>`;
   }).join('');
+  applyOwnerModeUI();
 }
 
 function openPersonalDebtForm() {
@@ -4099,6 +4105,7 @@ function renderBatchesModalContent() {
     `;
   }).join('');
   refreshIcons();
+  applyOwnerModeUI();
 }
 
 /* --- ماسح الباركود IMEI --- */
@@ -5169,6 +5176,7 @@ function renderDebtsModalContent() {
     `;
   }).join('');
   refreshIcons();
+  applyOwnerModeUI();
 }
 
 /* --- تقرير PDF للمخزون --- */
@@ -5401,6 +5409,8 @@ function renderAll() {
   renderExpenses();
   renderInv();
   refreshIcons();
+  // إعادة تطبيق القفل بعد إنشاء القوائم الديناميكية عبر innerHTML.
+  applyOwnerModeUI();
 }
 
 updateModelsAndColors();
