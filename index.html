@@ -725,7 +725,27 @@
     color: var(--accent-dark);
     background: rgba(16, 185, 129, 0.1);
   }
-  .nav-icon { display: flex; align-items: center; justify-content: center; height: 19px; }
+  .nav-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 19px;
+  }
+
+  /* ألوان رموز الشريط السفلي — متناسقة مع ألوان أقسام البرنامج */
+  nav .nav-item:nth-child(1) .nav-icon { color: #059669; } /* الرئيسية */
+  nav .nav-item:nth-child(2) .nav-icon { color: #2563eb; } /* المخزون */
+  nav .nav-item:nth-child(3) .nav-icon { color: #7c3aed; } /* إضافة */
+  nav .nav-item:nth-child(4) .nav-icon { color: #ea580c; } /* المبيعات */
+  nav .nav-item:nth-child(5) .nav-icon { color: #0891b2; } /* الفواتير */
+  nav .nav-item:nth-child(6) .nav-icon { color: #16a34a; } /* ربح خارجي */
+  nav .nav-item:nth-child(7) .nav-icon { color: #dc2626; } /* الديون */
+  nav .nav-item:nth-child(8) .nav-icon { color: #9333ea; } /* الأقساط */
+  nav .nav-item:nth-child(9) .nav-icon { color: #d97706; } /* المصروفات */
+
+  nav .nav-item.active .nav-icon {
+    filter: saturate(1.12) brightness(0.96);
+  }
 
   .modal {
     position: fixed;
@@ -1556,8 +1576,12 @@
         <i data-lucide="hard-drive-download" class="ico"></i>
         <span>النسخ الاحتياطي واسترجاع البيانات (.JSON)</span>
       </div>
-      <div style="font-size:12px; color:#334155; font-weight:700; margin-bottom:12px; line-height:1.55;">
+      <div style="font-size:12px; color:#334155; font-weight:700; margin-bottom:8px; line-height:1.55;">
         احفظ نسخة كاملة من المخزون، المبيعات، الذمم، الفواتير، الدفعات، الأرباح الخارجية، والمصروفات على جهازك لرفعها إلى Google Drive، أو استرجع نسخة سابقة بضغطة واحدة.
+      </div>
+      <div style="font-size:11px; color:#047857; font-weight:900; margin-bottom:12px;">
+        <span>✓ الحفظ المحلي لحظة بلحظة مفعّل تلقائياً</span>
+        <span id="lastLocalSaveText" style="margin-right:8px;"></span>
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <button type="button" class="btn btn-primary" onclick="exportFullBackupJson()">
@@ -2422,6 +2446,26 @@ let activeConnectedRef = null;
 let activeConnectedHandler = null;
 
 const LOCAL_BACKUP_KEY = 'apex_jo_local_backup_v3';
+/* طابور حفظ سحابي يمنع أن تسبق كتابة قديمة كتابة أحدث. */
+let cloudWriteQueue = Promise.resolve();
+let cloudWriteVersion = 0;
+let lastLocalSaveAt = 0;
+
+function saveLocalBackupNow(isDirty = true) {
+  saveLocalBackup(isDirty);
+  lastLocalSaveAt = Date.now();
+  const el = document.getElementById('lastLocalSaveText');
+  if (el) {
+    const d = new Date();
+    el.textContent = 'آخر حفظ محلي: ' + d.toLocaleTimeString('ar-JO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+}
+
+function scheduleInstantLocalSave() {
+  if (!currentUser?.uid || isViewOnlyMode()) return;
+  /* localStorage كتابة متزامنة، لذلك تبقى آخر نسخة محفوظة حتى مع انقطاع الإنترنت أو إغلاق الصفحة. */
+  saveLocalBackupNow(true);
+}
 
 function updateSyncStatus(state) {
   const el = document.getElementById('syncStatus');
@@ -2864,46 +2908,68 @@ function writeCurrentDataToCloud() {
   if (!currentUser || !isCloudReady) return Promise.resolve(false);
 
   const uid = currentUser.uid;
-  const invObj = {};
-  const total = inventory.length;
-  inventory.forEach((item, index) => {
-    item.sortOrder = (total - index) * 1000;
-    invObj[item.id] = item;
-  });
+  const version = ++cloudWriteVersion;
 
-  const salObj = {}; sales.forEach(s => salObj[s.id] = s);
-  const expObj = {}; expenses.forEach(e => expObj[e.id] = e);
-  const extObj = {}; extraIncomes.forEach(ex => extObj[ex.id] = ex);
-  const invcObj = {}; invoices.forEach(iv => invcObj[iv.id] = iv);
-  const batObj = {}; batches.forEach(b => batObj[b.id] = b);
-  const pdObj = {}; personalDebts.forEach(d => pdObj[d.id] = d);
-
-  updateSyncStatus('syncing');
-
-  return db.ref('stores/' + uid).set({
-    inventory: invObj,
-    sales: salObj,
-    expenses: expObj,
-    extraIncomes: extObj,
-    invoices: invcObj,
-    batches: batObj,
-    personalDebts: pdObj,
+  /* ننسخ الحالة الآن، وليس عند تنفيذ الطلب لاحقاً، حتى لا تحفظ عملية قديمة بيانات أحدث بشكل خاطئ. */
+  const snapshot = {
+    inventory: Array.isArray(inventory) ? inventory.map(x => ({ ...x })) : [],
+    sales: Array.isArray(sales) ? sales.map(x => ({ ...x, payments: Array.isArray(x.payments) ? x.payments.map(p => ({ ...p })) : x.payments })) : [],
+    expenses: Array.isArray(expenses) ? expenses.map(x => ({ ...x })) : [],
+    extraIncomes: Array.isArray(extraIncomes) ? extraIncomes.map(x => ({ ...x })) : [],
+    invoices: Array.isArray(invoices) ? invoices.map(x => ({ ...x })) : [],
+    batches: Array.isArray(batches) ? batches.map(x => ({ ...x })) : [],
+    personalDebts: Array.isArray(personalDebts) ? personalDebts.map(x => ({ ...x })) : [],
     installmentsAmount: Number(installmentsAmount || 0),
     cashOnHand: Number(cashOnHand || 0)
-  }).then(() => {
-    /* نجاح الكتابة = النسخة المحلية أصبحت متزامنة. */
-    if (currentUser && currentUser.uid === uid) {
-      saveLocalBackup(false);
-      updateSyncStatus('cloud');
-    }
-    return true;
-  }).catch(err => {
-    console.warn('فشلت المزامنة السحابية:', err);
-    /* dirty تبقى true لأن البيانات لم تصل إلى Firebase. */
-    saveLocalBackup(true);
-    updateSyncStatus('local');
-    return false;
-  });
+  };
+
+  const runWrite = () => {
+    if (!currentUser || currentUser.uid !== uid || isViewOnlyMode()) return false;
+
+    const invObj = {};
+    const total = snapshot.inventory.length;
+    snapshot.inventory.forEach((item, index) => {
+      item.sortOrder = (total - index) * 1000;
+      invObj[item.id] = item;
+    });
+
+    const salObj = {}; snapshot.sales.forEach(s => salObj[s.id] = s);
+    const expObj = {}; snapshot.expenses.forEach(e => expObj[e.id] = e);
+    const extObj = {}; snapshot.extraIncomes.forEach(ex => extObj[ex.id] = ex);
+    const invcObj = {}; snapshot.invoices.forEach(iv => invcObj[iv.id] = iv);
+    const batObj = {}; snapshot.batches.forEach(b => batObj[b.id] = b);
+    const pdObj = {}; snapshot.personalDebts.forEach(d => pdObj[d.id] = d);
+
+    updateSyncStatus('syncing');
+
+    return db.ref('stores/' + uid).set({
+      inventory: invObj,
+      sales: salObj,
+      expenses: expObj,
+      extraIncomes: extObj,
+      invoices: invcObj,
+      batches: batObj,
+      personalDebts: pdObj,
+      installmentsAmount: snapshot.installmentsAmount,
+      cashOnHand: snapshot.cashOnHand
+    }).then(() => {
+      /* لا نعلن السحابة مكتملة إذا كان هناك تعديل أحدث ينتظر الحفظ. */
+      if (currentUser && currentUser.uid === uid && version === cloudWriteVersion) {
+        saveLocalBackupNow(false);
+        updateSyncStatus('cloud');
+      }
+      return true;
+    }).catch(err => {
+      console.warn('فشلت المزامنة السحابية:', err);
+      saveLocalBackupNow(true);
+      updateSyncStatus('local');
+      return false;
+    });
+  };
+
+  /* تنفيذ الكتابات بالتتابع: كل تعديل ينتظر الذي قبله، فلا يحدث overwrite قديم للجديد. */
+  cloudWriteQueue = cloudWriteQueue.catch(() => false).then(runWrite);
+  return cloudWriteQueue;
 }
 
 function syncToCloud() {
@@ -2919,7 +2985,7 @@ function syncToCloud() {
   if (document.getElementById('batchModal')?.style.display === 'flex') renderBatchesModalContent();
 
   /* كل حركة تحفظ محلياً أولاً، حتى لو انقطع الإنترنت أو فشلت Firebase. */
-  saveLocalBackup(true);
+  saveLocalBackupNow(true);
 
   /* لا يوجد أي set() قبل اكتمال أول قراءة آمنة من Firebase. */
   if (!currentUser || !isCloudReady) {
@@ -2961,6 +3027,7 @@ function exportFullBackupJson() {
 }
 
 function importFullBackupJson(event) {
+  if (!requireOwnerMode()) return;
   const file = event.target.files && event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
@@ -5451,6 +5518,13 @@ function renderAll() {
   // إعادة تطبيق القفل بعد إنشاء القوائم الديناميكية عبر innerHTML.
   applyOwnerModeUI();
 }
+
+/* حفظ لحظي إضافي عند خروج الصفحة/إخفائها، مع بقاء النسخة المحلية آمنة حتى بدون إنترنت. */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') scheduleInstantLocalSave();
+});
+window.addEventListener('pagehide', () => scheduleInstantLocalSave());
+window.addEventListener('beforeunload', () => scheduleInstantLocalSave());
 
 updateModelsAndColors();
 setFundingSource('own');
