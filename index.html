@@ -921,9 +921,6 @@
           <div style="background:rgba(255,255,255,0.82); border:1px solid #a7f3d0; border-radius:10px; padding:6px 9px; display:flex; justify-content:space-between;">
             <span>متبقي الأقساط:</span><span id="wealthInstVal" style="color:#2563eb;">0 JOD</span>
           </div>
-          <div style="background:rgba(255,255,255,0.82); border:1px solid #ddd6fe; border-radius:10px; padding:6px 9px; display:flex; justify-content:space-between;">
-            <span>البنوك:</span><span id="wealthBanksVal" style="color:#7c3aed;">0 JOD</span>
-          </div>
         </div>
       </div>
 
@@ -1547,20 +1544,6 @@
     </div>
   </div>
 
-  <!-- البنوك -->
-  <div id="sec-banks" class="section">
-    <div class="inv-total-bar" style="background:linear-gradient(135deg,#4c1d95 0%,#7c3aed 100%);">
-      <span style="display:inline-flex; align-items:center; gap:6px;"><i data-lucide="landmark" class="ico"></i><span>البنوك</span></span>
-      <span style="color:#ede9fe;font-size:15px;" id="banksTotalBar">0 JOD</span>
-    </div>
-    <div class="card">
-      <h3 class="section-title" style="margin-bottom:13px;"><i data-lucide="building-2" class="ico-lg" style="color:#7c3aed;"></i><span>إجمالي أموال البنوك</span></h3>
-      <div style="font-size:12px;color:var(--muted);font-weight:700;line-height:1.6;margin-bottom:12px;">هذه الخانة مستقلة عن الأرباح والمخزون والديون. أدخل فيها إجمالي المبلغ الموجود لك في البنوك، وسيتم جمعه ضمن إجمالي أموالك الكامل فقط.</div>
-      <div class="form-group"><label>إجمالي مبلغ البنوك (JOD)</label><input type="number" id="banksAmountInput" placeholder="0.00" step="0.5" min="0"></div>
-      <button class="btn" style="background:linear-gradient(135deg,#8b5cf6 0%,#6d28d9 100%);color:#fff;box-shadow:0 6px 16px rgba(124,58,237,.22);" onclick="saveBanksAmount()"><i data-lucide="save" class="ico"></i><span>حفظ مبلغ البنوك</span></button>
-    </div>
-  </div>
-
   <!-- المصروفات والنسخ الاحتياطي -->
   <div id="sec-exp" class="section">
     <div class="inv-total-bar" style="background: linear-gradient(135deg, #78350f 0%, #b45309 100%);">
@@ -1573,12 +1556,8 @@
         <i data-lucide="hard-drive-download" class="ico"></i>
         <span>النسخ الاحتياطي واسترجاع البيانات (.JSON)</span>
       </div>
-      <div style="font-size:12px; color:#334155; font-weight:700; margin-bottom:8px; line-height:1.55;">
+      <div style="font-size:12px; color:#334155; font-weight:700; margin-bottom:12px; line-height:1.55;">
         احفظ نسخة كاملة من المخزون، المبيعات، الذمم، الفواتير، الدفعات، الأرباح الخارجية، والمصروفات على جهازك لرفعها إلى Google Drive، أو استرجع نسخة سابقة بضغطة واحدة.
-      </div>
-      <div style="font-size:11px; color:#047857; font-weight:900; margin-bottom:12px;">
-        <span>✓ الحفظ المحلي لحظة بلحظة مفعّل تلقائياً</span>
-        <span id="lastLocalSaveText" style="margin-right:8px;"></span>
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <button type="button" class="btn btn-primary" onclick="exportFullBackupJson()">
@@ -2133,10 +2112,6 @@
     <span class="nav-icon"><i data-lucide="calendar-clock" class="ico"></i></span>
     <span>الأقساط</span>
   </button>
-  <button class="nav-item" onclick="switchTab('banks')" id="nav-banks">
-    <span class="nav-icon"><i data-lucide="landmark" class="ico"></i></span>
-    <span>البنوك</span>
-  </button>
   <button class="nav-item" onclick="switchTab('exp')" id="nav-exp">
     <span class="nav-icon"><i data-lucide="receipt" class="ico"></i></span>
     <span>المصروفات</span>
@@ -2205,7 +2180,6 @@ let invoices = [];
 let batches = [];
 let personalDebts = [];
 let installmentsAmount = 0;
-let banksAmount = 0;
 let cashOnHand = 0;
 let currentFundingSource = 'own';
 let currentCond = 'new';
@@ -2257,14 +2231,6 @@ function isViewOnlyMode() {
   return !isOwnerUnlocked;
 }
 
-function requireOwnerMode() {
-  if (!isOwnerUnlocked) {
-    showToast('وضع الاستعراض فقط: أدخل PIN المالك أولاً');
-    return false;
-  }
-  return true;
-}
-
 function setOwnerUnlockedState(unlocked) {
   isOwnerUnlocked = !!unlocked;
   try {
@@ -2274,8 +2240,8 @@ function setOwnerUnlockedState(unlocked) {
       sessionStorage.removeItem(OWNER_UNLOCK_SESSION_KEY);
     }
   } catch (e) {}
-  renderAll();
   applyOwnerModeUI();
+  renderAll();
 }
 
 function applyOwnerModeUI() {
@@ -2315,8 +2281,6 @@ function applyOwnerModeUI() {
     '#sec-personalDebts button',
     '#sec-installments button',
     '#sec-installments input',
-    '#sec-banks button',
-    '#sec-banks input',
     '#sec-exp button',
     '#sec-exp input',
     '#cashOnHandModal button',
@@ -2450,52 +2414,13 @@ let activeConnectedRef = null;
 let activeConnectedHandler = null;
 
 const LOCAL_BACKUP_KEY = 'apex_jo_local_backup_v3';
-/* طابور حفظ سحابي يمنع أن تسبق كتابة قديمة كتابة أحدث. */
-let cloudWriteQueue = Promise.resolve();
-let cloudWriteVersion = 0;
-let lastLocalSaveAt = 0;
-let cloudInitPromise = null;
-let cloudInitToken = 0;
-let pendingCloudWrite = false;
 
-function saveLocalBackupNow(isDirty = true) {
-  saveLocalBackup(isDirty);
-  lastLocalSaveAt = Date.now();
-  const el = document.getElementById('lastLocalSaveText');
-  if (el) {
-    const d = new Date();
-    el.textContent = 'آخر حفظ محلي: ' + d.toLocaleTimeString('ar-JO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  }
-}
-
-function scheduleInstantLocalSave() {
-  if (!currentUser?.uid || isViewOnlyMode()) return;
-  /* localStorage كتابة متزامنة، لذلك تبقى آخر نسخة محفوظة حتى مع انقطاع الإنترنت أو إغلاق الصفحة. */
-  saveLocalBackupNow(true);
-}
-
-let syncStatusTimer = null;
 function updateSyncStatus(state) {
-  clearTimeout(syncStatusTimer);
   const el = document.getElementById('syncStatus');
-  if (el) el.dataset.state = state;
-  if (state === 'syncing') {
-    syncStatusTimer = setTimeout(() => {
-      const cur = document.getElementById('syncStatus');
-      /* لا نبقى عالقين على «جاري المزامنة» إذا لم يؤكد Firebase القراءة/الكتابة. */
-      if (cur && cur.dataset.state === 'syncing') {
-        updateSyncStatus('local');
-        if (currentUser && !isCloudReady) {
-          showToast('Firebase لم يؤكد الاتصال بعد — تم الاحتفاظ بالبيانات محلياً');
-        }
-      }
-    }, 12000);
-  }
-  const statusEl = document.getElementById('syncStatus');
-  if (!statusEl) return;
+  if (!el) return;
 
-  const dot = statusEl.querySelector('.sync-dot');
-  const text = statusEl.querySelector('span:last-child');
+  const dot = el.querySelector('.sync-dot');
+  const text = el.querySelector('span:last-child');
 
   const states = {
     syncing: { text: 'جاري المزامنة...', color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.14)', border: 'rgba(245, 158, 11, 0.32)', shadow: '#fbbf24' },
@@ -2504,9 +2429,9 @@ function updateSyncStatus(state) {
   };
 
   const cfg = states[state] || states.syncing;
-  statusEl.style.background = cfg.bg;
-  statusEl.style.color = cfg.color;
-  statusEl.style.borderColor = cfg.border;
+  el.style.background = cfg.bg;
+  el.style.color = cfg.color;
+  el.style.borderColor = cfg.border;
   if (dot) {
     dot.style.background = cfg.color;
     dot.style.boxShadow = `0 0 8px ${cfg.shadow}`;
@@ -2524,7 +2449,6 @@ function buildLocalBackupData() {
     batches: Array.isArray(batches) ? batches : [],
     personalDebts: Array.isArray(personalDebts) ? personalDebts : [],
     installmentsAmount: Number(installmentsAmount || 0),
-    banksAmount: Number(banksAmount || 0),
     cashOnHand: Number(cashOnHand || 0)
   };
 }
@@ -2580,22 +2504,17 @@ function hasCollectionData(value) {
 
 function hasAnyData(data) {
   if (!data || typeof data !== 'object') return false;
-  const hasCollections = ['inventory', 'sales', 'expenses', 'extraIncomes', 'invoices', 'batches', 'personalDebts']
+  return ['inventory', 'sales', 'expenses', 'extraIncomes', 'invoices', 'batches', 'personalDebts']
     .some(key => hasCollectionData(data[key]));
-  const hasFinancialTotals = ['installmentsAmount', 'banksAmount', 'cashOnHand']
-    .some(key => Number(data[key] || 0) !== 0);
-  return hasCollections || hasFinancialTotals;
 }
 
-function applyData(data, fallbackData = null, preferFallback = false) {
+function applyData(data, fallbackData = null) {
   const source = data || {};
   const fallback = fallbackData || {};
 
   const pick = (key) => {
     const cloudList = collectionToArray(source[key]);
     const localList = collectionToArray(fallback[key]);
-    /* عند وجود تعديل محلي غير مرفوع، تكون النسخة المحلية هي المصدر حتى لا تضيع الحركة. */
-    if (preferFallback && localList.length > 0) return localList;
     /* Anti-Wipe: لا نستبدل بيانات محلية موجودة بقائمة سحابية فارغة. */
     return cloudList.length > 0 ? cloudList : localList;
   };
@@ -2607,9 +2526,8 @@ function applyData(data, fallbackData = null, preferFallback = false) {
   invoices = pick('invoices').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
   batches = pick('batches').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
   personalDebts = pick('personalDebts').sort((a, b) => getItemSortKey(b) - getItemSortKey(a));
-  installmentsAmount = Number((preferFallback ? fallback.installmentsAmount : (source.installmentsAmount ?? fallback.installmentsAmount)) ?? 0) || 0;
-  banksAmount = Number((preferFallback ? fallback.banksAmount : (source.banksAmount ?? fallback.banksAmount)) ?? 0) || 0;
-  cashOnHand = Number((preferFallback ? fallback.cashOnHand : (source.cashOnHand ?? fallback.cashOnHand)) ?? 0) || 0;
+  installmentsAmount = Number(source.installmentsAmount ?? fallback.installmentsAmount ?? 0) || 0;
+  cashOnHand = Number(source.cashOnHand ?? fallback.cashOnHand ?? 0) || 0;
 
   recalculateAllSalesProfits();
   renderAll();
@@ -2763,11 +2681,6 @@ auth.onAuthStateChanged(user => {
   isFirebaseConnected = false;
   localBackupLoaded = false;
   lastCloudSnapshotHadData = false;
-  cloudInitPromise = null;
-  cloudInitToken++;
-  cloudWriteQueue = Promise.resolve();
-  cloudWriteVersion = 0;
-  pendingCloudWrite = false;
 
   if (user) {
     currentUser = user;
@@ -2871,29 +2784,32 @@ function listenData() {
   const uid = currentUser.uid;
   const ref = db.ref('stores/' + uid);
   const connectedRef = db.ref('.info/connected');
-  const initToken = ++cloudInitToken;
   activeCloudRef = ref;
   activeConnectedRef = connectedRef;
   cloudListenerAttached = true;
   updateSyncStatus('syncing');
 
   activeConnectedHandler = snap => {
-    if (!currentUser || currentUser.uid !== uid || initToken !== cloudInitToken) return;
+    /* تجاهل أي حدث متأخر إذا تغيّر المستخدم. */
+    if (!currentUser || currentUser.uid !== uid) return;
     isFirebaseConnected = snap.val() === true;
     if (!isFirebaseConnected) {
       updateSyncStatus('local');
     } else if (!isCloudReady) {
       updateSyncStatus('syncing');
-    } else if (pendingCloudWrite || getLocalBackup()?.dirty) {
-      writeCurrentDataToCloud();
     } else {
-      updateSyncStatus('cloud');
+      const lb = getLocalBackup();
+      if (lb?.dirty && hasAnyData(lb.data)) {
+        writeCurrentDataToCloud();
+      } else {
+        updateSyncStatus('cloud');
+      }
     }
   };
   connectedRef.on('value', activeConnectedHandler);
 
   activeCloudHandler = snap => {
-    if (!currentUser || currentUser.uid !== uid || initToken !== cloudInitToken) return;
+    if (!currentUser || currentUser.uid !== uid) return;
 
     const data = snap.val() || {};
     const localBackup = getLocalBackup();
@@ -2901,63 +2817,35 @@ function listenData() {
     const cloudHasData = hasAnyData(data);
     const localHasData = hasAnyData(localData);
 
-    /* إذا كانت هناك تعديلات محلية غير مرفوعة، لا نستبدلها بنسخة Firebase الأقدم. */
-    if (localBackup?.dirty && localHasData) {
-      applyData(localData);
-      isCloudReady = true;
-      lastCloudSnapshotHadData = cloudHasData;
-      pendingCloudWrite = true;
-      updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
-      if (isFirebaseConnected) writeCurrentDataToCloud();
-      return;
-    }
-
-    /* إذا كانت السحابة فارغة تماماً وتوجد نسخة محلية عليها بيانات، ارفعها. */
+    /* Anti-Wipe: إذا كانت السحابة فارغة تماماً وتوجد نسخة محلية عليها بيانات، نحفظها في السحابة بأمان. */
     if (!cloudHasData && localHasData) {
       applyData(data, localData);
       isCloudReady = true;
       lastCloudSnapshotHadData = false;
-      pendingCloudWrite = true;
       saveLocalBackup(true);
       updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
-      if (isFirebaseConnected) writeCurrentDataToCloud();
+      writeCurrentDataToCloud();
       return;
     }
 
+    /* إذا كانت هناك تعديلات محلية غير مرفوعة (dirty: true) وتوجد بيانات محلية، ندمج/نحتفظ بالتعديلات غير المرفوعة ونرفعها للسحابة. */
+    if (localBackup?.dirty && localHasData) {
+      applyData(data, localData);
+      isCloudReady = true;
+      lastCloudSnapshotHadData = cloudHasData;
+      updateSyncStatus('syncing');
+      writeCurrentDataToCloud();
+      return;
+    }
+
+    /* الحالة الطبيعية: بيانات Firebase هي المصدر الأساسي ولا نكتب فوقها تلقائياً عند الفتح. */
     applyData(data, null);
     isCloudReady = true;
     lastCloudSnapshotHadData = cloudHasData;
-    pendingCloudWrite = false;
     saveLocalBackup(false);
     updateSyncStatus(isFirebaseConnected ? 'cloud' : 'local');
   };
-  ref.on('value', activeCloudHandler, error => {
-    if (!currentUser || currentUser.uid !== uid || initToken !== cloudInitToken) return;
-    console.error('Firebase read error:', error);
-    isCloudReady = false;
-    pendingCloudWrite = true;
-    updateSyncStatus('local');
-    showToast('خطأ قراءة Firebase: ' + (error?.code || error?.message || 'unknown'));
-  });
-
-  /* قراءة أولية صريحة: بعض WebView/QuickEdit لا يطلق on(value) في الوقت المتوقع. */
-  const initRead = ref.once('value');
-  cloudInitPromise = Promise.race([
-    initRead,
-    new Promise((_, reject) => setTimeout(() => reject(new Error('firebase-init-timeout')), 8000))
-  ]);
-  cloudInitPromise.then(snap => {
-    if (!currentUser || currentUser.uid !== uid || initToken !== cloudInitToken) return;
-    isFirebaseConnected = true;
-    activeCloudHandler(snap);
-  }).catch(err => {
-    console.warn('تعذر تهيئة القراءة الأولى من Firebase:', err);
-    if (currentUser && currentUser.uid === uid && initToken === cloudInitToken && !isCloudReady) {
-      pendingCloudWrite = true;
-      updateSyncStatus('local');
-      showToast('تعذر قراءة Firebase: ' + (err?.code || err?.message || 'unknown'));
-    }
-  });
+  ref.on('value', activeCloudHandler);
 }
 
 function writeCurrentDataToCloud() {
@@ -2968,73 +2856,46 @@ function writeCurrentDataToCloud() {
   if (!currentUser || !isCloudReady) return Promise.resolve(false);
 
   const uid = currentUser.uid;
-  const version = ++cloudWriteVersion;
+  const invObj = {};
+  const total = inventory.length;
+  inventory.forEach((item, index) => {
+    item.sortOrder = (total - index) * 1000;
+    invObj[item.id] = item;
+  });
 
-  /* ننسخ الحالة الآن، وليس عند تنفيذ الطلب لاحقاً، حتى لا تحفظ عملية قديمة بيانات أحدث بشكل خاطئ. */
-  const snapshot = {
-    inventory: Array.isArray(inventory) ? inventory.map(x => ({ ...x })) : [],
-    sales: Array.isArray(sales) ? sales.map(x => ({ ...x, payments: Array.isArray(x.payments) ? x.payments.map(p => ({ ...p })) : x.payments })) : [],
-    expenses: Array.isArray(expenses) ? expenses.map(x => ({ ...x })) : [],
-    extraIncomes: Array.isArray(extraIncomes) ? extraIncomes.map(x => ({ ...x })) : [],
-    invoices: Array.isArray(invoices) ? invoices.map(x => ({ ...x })) : [],
-    batches: Array.isArray(batches) ? batches.map(x => ({ ...x })) : [],
-    personalDebts: Array.isArray(personalDebts) ? personalDebts.map(x => ({ ...x })) : [],
+  const salObj = {}; sales.forEach(s => salObj[s.id] = s);
+  const expObj = {}; expenses.forEach(e => expObj[e.id] = e);
+  const extObj = {}; extraIncomes.forEach(ex => extObj[ex.id] = ex);
+  const invcObj = {}; invoices.forEach(iv => invcObj[iv.id] = iv);
+  const batObj = {}; batches.forEach(b => batObj[b.id] = b);
+  const pdObj = {}; personalDebts.forEach(d => pdObj[d.id] = d);
+
+  updateSyncStatus('syncing');
+
+  return db.ref('stores/' + uid).set({
+    inventory: invObj,
+    sales: salObj,
+    expenses: expObj,
+    extraIncomes: extObj,
+    invoices: invcObj,
+    batches: batObj,
+    personalDebts: pdObj,
     installmentsAmount: Number(installmentsAmount || 0),
-    banksAmount: Number(banksAmount || 0),
     cashOnHand: Number(cashOnHand || 0)
-  };
-
-  const runWrite = () => {
-    if (!currentUser || currentUser.uid !== uid || isViewOnlyMode()) return false;
-
-    const invObj = {};
-    const total = snapshot.inventory.length;
-    snapshot.inventory.forEach((item, index) => {
-      item.sortOrder = (total - index) * 1000;
-      invObj[item.id] = item;
-    });
-
-    const salObj = {}; snapshot.sales.forEach(s => salObj[s.id] = s);
-    const expObj = {}; snapshot.expenses.forEach(e => expObj[e.id] = e);
-    const extObj = {}; snapshot.extraIncomes.forEach(ex => extObj[ex.id] = ex);
-    const invcObj = {}; snapshot.invoices.forEach(iv => invcObj[iv.id] = iv);
-    const batObj = {}; snapshot.batches.forEach(b => batObj[b.id] = b);
-    const pdObj = {}; snapshot.personalDebts.forEach(d => pdObj[d.id] = d);
-
-    updateSyncStatus('syncing');
-
-    return Promise.race([db.ref('stores/' + uid).set({
-      inventory: invObj,
-      sales: salObj,
-      expenses: expObj,
-      extraIncomes: extObj,
-      invoices: invcObj,
-      batches: batObj,
-      personalDebts: pdObj,
-      installmentsAmount: snapshot.installmentsAmount,
-      banksAmount: snapshot.banksAmount,
-      cashOnHand: snapshot.cashOnHand
-    }), new Promise((_, reject) => setTimeout(() => reject(new Error('cloud-timeout')), 10000))]).then(() => {
-      /* لا نعلن السحابة مكتملة إذا كان هناك تعديل أحدث ينتظر الحفظ. */
-      if (currentUser && currentUser.uid === uid && version === cloudWriteVersion) {
-        pendingCloudWrite = false;
-        saveLocalBackupNow(false);
-        updateSyncStatus('cloud');
-      }
-      return true;
-    }).catch(err => {
-      console.warn('فشلت المزامنة السحابية:', err);
-      pendingCloudWrite = true;
-      saveLocalBackupNow(true);
-      updateSyncStatus('local');
-      showToast('فشل الحفظ السحابي: ' + (err?.code || err?.message || 'unknown'));
-      return false;
-    });
-  };
-
-  /* تنفيذ الكتابات بالتتابع: كل تعديل ينتظر الذي قبله، فلا يحدث overwrite قديم للجديد. */
-  cloudWriteQueue = cloudWriteQueue.catch(() => false).then(runWrite);
-  return cloudWriteQueue;
+  }).then(() => {
+    /* نجاح الكتابة = النسخة المحلية أصبحت متزامنة. */
+    if (currentUser && currentUser.uid === uid) {
+      saveLocalBackup(false);
+      updateSyncStatus('cloud');
+    }
+    return true;
+  }).catch(err => {
+    console.warn('فشلت المزامنة السحابية:', err);
+    /* dirty تبقى true لأن البيانات لم تصل إلى Firebase. */
+    saveLocalBackup(true);
+    updateSyncStatus('local');
+    return false;
+  });
 }
 
 function syncToCloud() {
@@ -3050,20 +2911,14 @@ function syncToCloud() {
   if (document.getElementById('batchModal')?.style.display === 'flex') renderBatchesModalContent();
 
   /* كل حركة تحفظ محلياً أولاً، حتى لو انقطع الإنترنت أو فشلت Firebase. */
-  saveLocalBackupNow(true);
+  saveLocalBackup(true);
 
-  /* إذا لم تكتمل القراءة الأولى بعد، علّم العملية لتُرفع فور جاهزية Firebase. */
-  if (!currentUser) {
-    updateSyncStatus('local');
-    return;
-  }
-  if (!isCloudReady) {
-    pendingCloudWrite = true;
+  /* لا يوجد أي set() قبل اكتمال أول قراءة آمنة من Firebase. */
+  if (!currentUser || !isCloudReady) {
     updateSyncStatus(isFirebaseConnected ? 'syncing' : 'local');
     return;
   }
 
-  pendingCloudWrite = false;
   writeCurrentDataToCloud();
 }
 
@@ -3082,7 +2937,6 @@ function exportFullBackupJson() {
       batches,
       personalDebts,
       installmentsAmount: Number(installmentsAmount || 0),
-    banksAmount: Number(banksAmount || 0),
     cashOnHand: Number(cashOnHand || 0)
     }
   };
@@ -3099,7 +2953,6 @@ function exportFullBackupJson() {
 }
 
 function importFullBackupJson(event) {
-  if (!requireOwnerMode()) return;
   const file = event.target.files && event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
@@ -3118,7 +2971,6 @@ function importFullBackupJson(event) {
       batches = Array.isArray(d.batches) ? d.batches : [];
       personalDebts = Array.isArray(d.personalDebts) ? d.personalDebts : [];
       installmentsAmount = Number(d.installmentsAmount || 0) || 0;
-      banksAmount = Number(d.banksAmount || 0) || 0;
       cashOnHand = Number(d.cashOnHand || 0) || 0;
       renderAll();
       renderPersonalDebts();
@@ -3237,7 +3089,6 @@ function renderPersonalDebts() {
 }
 
 function openPersonalDebtForm() {
-  if (!requireOwnerMode()) return;
   const { date, time } = getCurrentLocalDateAndTime();
   document.getElementById('personalDebtId').value = '';
   document.getElementById('personalDebtName').value = '';
@@ -3256,7 +3107,6 @@ function closePersonalDebtForm() {
 }
 
 function savePersonalDebt() {
-  if (!requireOwnerMode()) return;
   const name = document.getElementById('personalDebtName').value.trim();
   const amount = formatJod(parseFloat(document.getElementById('personalDebtAmount').value));
   const { date: nowDate, time: nowTime } = getCurrentLocalDateAndTime();
@@ -3292,9 +3142,22 @@ function savePersonalDebt() {
   renderPersonalDebts();
   updateMarketTotal();
 
-  // يمر حفظ الديون عبر نفس طابور المزامنة الرئيسي حتى لا تتعارض
-  // كتابة جزئية مع كتابة كاملة أحدث منها.
-  syncToCloud();
+  // حفظ فوري وسريع مباشرة على مسار الديون في السحابة + تحديث النسخة الكاملة
+  if (currentUser && isCloudReady) {
+    const pdObj = {};
+    personalDebts.forEach(d => pdObj[d.id] = d);
+    db.ref('stores/' + currentUser.uid + '/personalDebts').set(pdObj)
+      .then(() => {
+        saveLocalBackup(false);
+        updateSyncStatus('cloud');
+      })
+      .catch(() => {
+        saveLocalBackup(true);
+        updateSyncStatus('local');
+      });
+  } else {
+    syncToCloud();
+  }
 
   refreshIcons();
   showToast(id ? 'تم تعديل الدين وحفظه فوراً' : 'تم حفظ الدين فوراً');
@@ -3316,7 +3179,6 @@ function editPersonalDebt(id) {
 }
 
 function deletePersonalDebt(id) {
-  if (!requireOwnerMode()) return;
   const d = personalDebts.find(x => x.id === id);
   if (!d) return;
   requestDeleteConfirmation(
@@ -3327,7 +3189,15 @@ function deletePersonalDebt(id) {
       saveLocalBackup(true);
       renderPersonalDebts();
       updateMarketTotal();
-      syncToCloud();
+      if (currentUser && isCloudReady) {
+        const pdObj = {};
+        personalDebts.forEach(item => pdObj[item.id] = item);
+        db.ref('stores/' + currentUser.uid + '/personalDebts').set(pdObj)
+          .then(() => { saveLocalBackup(false); updateSyncStatus('cloud'); })
+          .catch(() => { saveLocalBackup(true); updateSyncStatus('local'); });
+      } else {
+        syncToCloud();
+      }
       refreshIcons();
       showToast('تم حذف الدين');
     }
@@ -3344,34 +3214,13 @@ function renderInstallments() {
 }
 
 function saveInstallmentsAmount() {
-  if (!requireOwnerMode()) return;
   const input = document.getElementById('installmentsAmountInput');
   const amount = Number(input?.value || 0);
   if (!Number.isFinite(amount) || amount < 0) return showToast('أدخل مبلغ أقساط صحيح');
   installmentsAmount = amount;
   renderInstallments();
   syncToCloud();
-  showToast(currentUser && isCloudReady ? 'تم حفظ مبلغ الأقساط ورفعه للسحابة' : 'تم حفظ مبلغ الأقساط محلياً');
-}
-
-function renderBanks() {
-  const amount = Number(banksAmount || 0);
-  const input = document.getElementById('banksAmountInput');
-  if (input && document.activeElement !== input) input.value = amount || '';
-  const bar = document.getElementById('banksTotalBar');
-  if (bar) bar.textContent = `${formatJod(amount)} JOD`;
-  updateMarketTotal();
-}
-
-function saveBanksAmount() {
-  if (!requireOwnerMode()) return;
-  const input = document.getElementById('banksAmountInput');
-  const amount = Number(input?.value || 0);
-  if (!Number.isFinite(amount) || amount < 0) return showToast('أدخل مبلغ بنوك صحيح');
-  banksAmount = formatJod(amount);
-  renderBanks();
-  syncToCloud();
-  showToast(currentUser && isCloudReady ? 'تم حفظ مبلغ البنوك ورفعه للسحابة' : 'تم حفظ مبلغ البنوك محلياً');
+  showToast('تم حفظ مبلغ الأقساط');
 }
 
 function openCashModal() {
@@ -3387,7 +3236,6 @@ function closeCashModal() {
 }
 
 function saveCashOnHand() {
-  if (!requireOwnerMode()) return;
   const val = Number(document.getElementById('cashOnHandInput')?.value || 0);
   if (!Number.isFinite(val) || val < 0) return showToast('أدخل مبلغ كاش صحيح');
   cashOnHand = formatJod(val);
@@ -3408,9 +3256,8 @@ function updateMarketTotal() {
   deviceCost += batches.reduce((sum,b) => sum + getBatchStats(b).remainingCost, 0);
   const personal = personalDebts.reduce((sum,d) => sum + Number(d.amount || 0), 0);
   const installments = Number(installmentsAmount || 0);
-  const banks = Number(banksAmount || 0);
   const cash = Number(cashOnHand || 0);
-  const marketOnly = deviceCost + personal + installments + banks;
+  const marketOnly = deviceCost + personal + installments;
   const grandTotal = cash + marketOnly;
 
   const el = document.getElementById('statMarketTotal');
@@ -3423,12 +3270,10 @@ function updateMarketTotal() {
   const wDev = document.getElementById('wealthDevicesVal');
   const wDebt = document.getElementById('wealthDebtsVal');
   const wInst = document.getElementById('wealthInstVal');
-  const wBanks = document.getElementById('wealthBanksVal');
   if (wCash) wCash.textContent = maskMoney(formatJod(cash) + ' JOD');
   if (wDev) wDev.textContent = maskMoney(formatJod(deviceCost) + ' JOD');
   if (wDebt) wDebt.textContent = maskMoney(formatJod(personal) + ' JOD');
   if (wInst) wInst.textContent = maskMoney(formatJod(installments) + ' JOD');
-  if (wBanks) wBanks.textContent = maskMoney(formatJod(banks) + ' JOD');
 }
 
 function switchTab(tab, isNewAdd = false) {
@@ -3443,7 +3288,6 @@ function switchTab(tab, isNewAdd = false) {
   if (tab === 'sell') updateSellHint();
   if (tab === 'personalDebts') renderPersonalDebts();
   if (tab === 'installments') renderInstallments();
-  if (tab === 'banks') renderBanks();
   if (tab === 'invoices' && !document.getElementById('invNumberInput').value.trim()) {
     document.getElementById('invNumberInput').value = generateNextInvoiceNumber();
   }
@@ -3499,7 +3343,6 @@ function closeEditItemNoteModal() {
 }
 
 function saveItemNoteFromModal() {
-  if (!requireOwnerMode()) return;
   const itemId = document.getElementById('editNoteItemId').value;
   const idx = inventory.findIndex(x => x.id === itemId);
   if (idx === -1) return;
@@ -3518,7 +3361,6 @@ function clearItemNoteFromModal() {
 }
 
 function deleteItemNote(itemId) {
-  if (!requireOwnerMode()) return;
   const idx = inventory.findIndex(x => x.id === itemId);
   if (idx === -1) return;
   const item = inventory[idx];
@@ -3740,7 +3582,6 @@ function resetInvoiceForm() {
 }
 
 function saveInvoice(openPreviewAfter = false) {
-  if (!requireOwnerMode()) return;
   const editId = document.getElementById('editInvoiceId').value;
   const itemTitle = document.getElementById('invItemTitleInput').value.trim();
   const qty = Math.max(1, parseInt(document.getElementById('invQtyInput').value, 10) || 1);
@@ -3852,7 +3693,6 @@ function editInvoice(invoiceId) {
 }
 
 function deleteInvoice(invoiceId) {
-  if (!requireOwnerMode()) return;
   const iv = invoices.find(x => x.id === invoiceId);
   if (!iv) return;
   requestDeleteConfirmation(
@@ -4028,7 +3868,6 @@ function renderInvoices() {
 
 /* --- الربح الخارجي --- */
 function addExtraIncome() {
-  if (!requireOwnerMode()) return;
   const amount = formatJod(parseFloat(document.getElementById('extraAmountInput').value));
   const note = document.getElementById('extraNoteInput').value.trim() || 'ربح خارجي';
   const date = document.getElementById('extraDateInput').value || new Date().toISOString().split('T')[0];
@@ -4052,7 +3891,6 @@ function addExtraIncome() {
 }
 
 function openEditExtraModal(extraId) {
-  if (!requireOwnerMode()) return;
   const item = extraIncomes.find(x => x.id === extraId);
   if (!item) return;
 
@@ -4069,7 +3907,6 @@ function closeEditExtraModal() {
 }
 
 function saveExtraIncomeEdit() {
-  if (!requireOwnerMode()) return;
   const extraId = document.getElementById('editExtraId').value;
   const idx = extraIncomes.findIndex(x => x.id === extraId);
   if (idx === -1) return;
@@ -4087,7 +3924,6 @@ function saveExtraIncomeEdit() {
 }
 
 function deleteExtraIncome(extraId) {
-  if (!requireOwnerMode()) return;
   const ex = extraIncomes.find(x => x.id === extraId);
   if (!ex) return;
   requestDeleteConfirmation(
@@ -4136,7 +3972,6 @@ function renderExtraIncomes() {
 
 /* --- دفعات الإكسسوارات --- */
 function openBatchModal() {
-  if (!requireOwnerMode()) return;
   document.getElementById('batchTitleInput').value = '';
   document.getElementById('batchCostInput').value = '';
   document.getElementById('batchQtyInput').value = '1';
@@ -4150,7 +3985,6 @@ function closeBatchModal() {
 }
 
 function createAccessoryBatch() {
-  if (!requireOwnerMode()) return;
   const title = document.getElementById('batchTitleInput').value.trim();
   const cost = formatJod(parseFloat(document.getElementById('batchCostInput').value) || 0);
   const qty = Math.max(1, parseInt(document.getElementById('batchQtyInput').value, 10) || 1);
@@ -4205,7 +4039,6 @@ function createAccessoryBatch() {
 }
 
 function deleteAccessoryBatch(batchId) {
-  if (!requireOwnerMode()) return;
   const batch = batches.find(b => b.id === batchId);
   if (!batch) return;
   requestDeleteConfirmation(
@@ -4384,7 +4217,6 @@ function updateUnitCostPreview() {
 }
 
 function saveItem() {
-  if (!requireOwnerMode()) return;
   stopImeiScanner();
   const editId = document.getElementById('editItemId').value;
   const customM = document.getElementById('customModelInput').value.trim();
@@ -4522,7 +4354,6 @@ function resetForm() {
 }
 
 function deleteItem(id) {
-  if (!requireOwnerMode()) return;
   const item = inventory.find(x => x.id === id);
   if (!item) return;
   requestDeleteConfirmation(
@@ -4726,7 +4557,6 @@ function updateSellHint() {
 }
 
 function completeSale() {
-  if (!requireOwnerMode()) return;
   const itemId = document.getElementById('sellItemSelect').value;
   const item = inventory.find(x => x.id === itemId);
   if (!item) return showToast("اختر جهازاً أولاً");
@@ -4853,7 +4683,6 @@ function completeSale() {
 }
 
 function openEditSaleModal(saleId) {
-  if (!requireOwnerMode()) return;
   const s = sales.find(x => x.id === saleId);
   if (!s) return;
 
@@ -4902,7 +4731,6 @@ function updateEditDebtPaymentPreview() {
 }
 
 function saveSaleEdit() {
-  if (!requireOwnerMode()) return;
   const saleId = document.getElementById('editSaleId').value;
   const idx = sales.findIndex(x => x.id === saleId);
   if (idx === -1) return;
@@ -4970,7 +4798,6 @@ function saveSaleEdit() {
 }
 
 function deleteSale(saleId) {
-  if (!requireOwnerMode()) return;
   const s = sales.find(x => x.id === saleId);
   if (!s) return;
 
@@ -5046,7 +4873,6 @@ function confirmDeleteSaleYes() {
 }
 
 function payDebt(saleId) {
-  if (!requireOwnerMode()) return;
   const s = sales.find(x => x.id === saleId);
   if (!s) return;
 
@@ -5095,7 +4921,6 @@ function payDebt(saleId) {
 }
 
 function editSinglePayment(saleId, payIndex) {
-  if (!requireOwnerMode()) return;
   const s = sales.find(x => x.id === saleId);
   if (!s || !Array.isArray(s.payments) || !s.payments[payIndex]) return;
 
@@ -5119,7 +4944,6 @@ function editSinglePayment(saleId, payIndex) {
 }
 
 function deleteSinglePayment(saleId, payIndex) {
-  if (!requireOwnerMode()) return;
   const s = sales.find(x => x.id === saleId);
   if (!s || !Array.isArray(s.payments) || !s.payments[payIndex]) return;
   const p = s.payments[payIndex];
@@ -5138,7 +4962,6 @@ function deleteSinglePayment(saleId, payIndex) {
 }
 
 function settleDebtFinal(saleId) {
-  if (!requireOwnerMode()) return;
   const s = sales.find(x => x.id === saleId);
   if (!s) return;
 
@@ -5154,7 +4977,6 @@ function settleDebtFinal(saleId) {
 
 /* --- المصروفات --- */
 function addExpense() {
-  if (!requireOwnerMode()) return;
   const reason = document.getElementById('expReasonInput').value.trim();
   const amount = formatJod(parseFloat(document.getElementById('expAmountInput').value));
   const date = document.getElementById('expDateInput').value || new Date().toISOString().split('T')[0];
@@ -5177,7 +4999,6 @@ function addExpense() {
 }
 
 function openEditExpenseModal(expId) {
-  if (!requireOwnerMode()) return;
   const exp = expenses.find(x => x.id === expId);
   if (!exp) return;
 
@@ -5194,7 +5015,6 @@ function closeEditExpenseModal() {
 }
 
 function saveExpenseEdit() {
-  if (!requireOwnerMode()) return;
   const expId = document.getElementById('editExpenseId').value;
   const idx = expenses.findIndex(x => x.id === expId);
   if (idx === -1) return;
@@ -5213,7 +5033,6 @@ function saveExpenseEdit() {
 }
 
 function deleteExpense(expId) {
-  if (!requireOwnerMode()) return;
   const exp = expenses.find(x => x.id === expId);
   if (!exp) return;
   requestDeleteConfirmation(
@@ -5261,7 +5080,6 @@ function isOpenDebt(s) {
 }
 
 function openDebtsModal() {
-  if (!requireOwnerMode()) return;
   renderDebtsModalContent();
   document.getElementById('debtsModal').style.display = 'flex';
   refreshIcons();
@@ -5594,13 +5412,6 @@ function renderAll() {
   // إعادة تطبيق القفل بعد إنشاء القوائم الديناميكية عبر innerHTML.
   applyOwnerModeUI();
 }
-
-/* حفظ لحظي إضافي عند خروج الصفحة/إخفائها، مع بقاء النسخة المحلية آمنة حتى بدون إنترنت. */
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') scheduleInstantLocalSave();
-});
-window.addEventListener('pagehide', () => scheduleInstantLocalSave());
-window.addEventListener('beforeunload', () => scheduleInstantLocalSave());
 
 updateModelsAndColors();
 setFundingSource('own');
