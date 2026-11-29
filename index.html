@@ -2482,10 +2482,12 @@ function updateSyncStatus(state) {
   if (state === 'syncing') {
     syncStatusTimer = setTimeout(() => {
       const cur = document.getElementById('syncStatus');
-      /* syncing لا تعني فشل المزامنة. ننتظر تأكيد Firebase الحقيقي،
-         ولا نحول الحالة إلى محلي تلقائياً بسبب بطء الشبكة. */
+      /* لا نبقى عالقين على «جاري المزامنة» إذا لم يؤكد Firebase القراءة/الكتابة. */
       if (cur && cur.dataset.state === 'syncing') {
-        if (!isFirebaseConnected) updateSyncStatus('local');
+        updateSyncStatus('local');
+        if (currentUser && !isCloudReady) {
+          showToast('Firebase لم يؤكد الاتصال بعد — تم الاحتفاظ بالبيانات محلياً');
+        }
       }
     }, 12000);
   }
@@ -2929,7 +2931,14 @@ function listenData() {
     saveLocalBackup(false);
     updateSyncStatus(isFirebaseConnected ? 'cloud' : 'local');
   };
-  ref.on('value', activeCloudHandler);
+  ref.on('value', activeCloudHandler, error => {
+    if (!currentUser || currentUser.uid !== uid || initToken !== cloudInitToken) return;
+    console.error('Firebase read error:', error);
+    isCloudReady = false;
+    pendingCloudWrite = true;
+    updateSyncStatus('local');
+    showToast('خطأ قراءة Firebase: ' + (error?.code || error?.message || 'unknown'));
+  });
 
   /* قراءة أولية صريحة: بعض WebView/QuickEdit لا يطلق on(value) في الوقت المتوقع. */
   const initRead = ref.once('value');
@@ -2944,7 +2953,9 @@ function listenData() {
   }).catch(err => {
     console.warn('تعذر تهيئة القراءة الأولى من Firebase:', err);
     if (currentUser && currentUser.uid === uid && initToken === cloudInitToken && !isCloudReady) {
+      pendingCloudWrite = true;
       updateSyncStatus('local');
+      showToast('تعذر قراءة Firebase: ' + (err?.code || err?.message || 'unknown'));
     }
   });
 }
@@ -3016,6 +3027,7 @@ function writeCurrentDataToCloud() {
       pendingCloudWrite = true;
       saveLocalBackupNow(true);
       updateSyncStatus('local');
+      showToast('فشل الحفظ السحابي: ' + (err?.code || err?.message || 'unknown'));
       return false;
     });
   };
@@ -3339,7 +3351,7 @@ function saveInstallmentsAmount() {
   installmentsAmount = amount;
   renderInstallments();
   syncToCloud();
-  showToast('تم حفظ مبلغ الأقساط');
+  showToast(currentUser && isCloudReady ? 'تم حفظ مبلغ الأقساط ورفعه للسحابة' : 'تم حفظ مبلغ الأقساط محلياً');
 }
 
 function renderBanks() {
@@ -3359,7 +3371,7 @@ function saveBanksAmount() {
   banksAmount = formatJod(amount);
   renderBanks();
   syncToCloud();
-  showToast('تم حفظ مبلغ البنوك');
+  showToast(currentUser && isCloudReady ? 'تم حفظ مبلغ البنوك ورفعه للسحابة' : 'تم حفظ مبلغ البنوك محلياً');
 }
 
 function openCashModal() {
